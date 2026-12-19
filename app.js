@@ -10,7 +10,7 @@ const ESQUEMA = {
 };
 const LISTAS_PADRAO = {
   tipos: ['Shimeji branco', 'Shimeji Cinza', 'Shimeji Salmão', 'Shiitake'],
-  pessoas: ['Ricardo', 'Tomoko', 'Caseiro'],
+  pessoas: ['Ricardo', 'Tomoko', 'Adilson'],
 };
 const REMOVIDO = 'removido';
 
@@ -414,7 +414,7 @@ setInterval(() => { if (pendentes()) sincronizar(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
 
 /* ---------- inicialização ---------- */
-const VERSAO = '1.2.0';
+const VERSAO = '1.2.1';
 function renderTudo(semForm) {
   const ativa = $('.tela.ativa').id;
   if (ativa === 'tela-colheita') renderColheita();

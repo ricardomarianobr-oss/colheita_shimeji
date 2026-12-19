@@ -6,7 +6,7 @@
  *  2. Apague o conteúdo do arquivo Código.gs e cole este arquivo inteiro.
  *  3. Troque as duas senhas abaixo:
  *       CHAVE_ADMIN = senha do Ricardo (cadastra e edita lotes)
- *       CHAVE       = senha da Tomoko e do caseiro (só colheitas e resumo)
+ *       CHAVE       = senha da Tomoko e do Adilson (só colheitas e resumo)
  *  4. Implantar > Nova implantação > tipo "App da Web".
  *       Executar como: Eu  |  Quem pode acessar: Qualquer pessoa
  *  5. Autorize, copie a URL que termina em /exec e cole no app (aba Ajustes).
