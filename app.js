@@ -55,6 +55,7 @@ function gravar(aba, reg) {
 }
 const pesoSaco = () => num(E.cfg.pesoSaco) || 8;
 const pesoBloco = () => num(E.cfg.pesoBloco) || 2;
+const tara = () => Math.max(0, num(E.cfg.tara));
 const pendentes = () => ['Lotes', 'Shiitake', 'Colheitas'].reduce((s, a) => s + E[a].filter((r) => r._pend).length, 0);
 
 function toast(msg, erro) {
@@ -104,6 +105,9 @@ function renderColheita() {
   preencherSelect(selL, lotes.map((l) => [l.codigo, l.data ? `${l.codigo} (${fmtData(l.data)})` : l.codigo]), atual, lotes.length ? null : 'Cadastre um lote primeiro');
   renderTiposColheita();
   preencherSelect($('#c-pessoa'), listas('pessoas'), $('#c-pessoa').value || E.cfg.pessoa);
+  $('#c-tara-box').classList.toggle('oculto', !tara());
+  $('#c-tara-txt').textContent = `Descontar a tara da cesta (${fmtG(tara())})`;
+  atualizarLiquido();
 
   const hoje = agora().data;
   const doDia = E.Colheitas.filter((c) => c.data === hoje).sort((a, b) => String(b.hora).localeCompare(String(a.hora)));
@@ -121,6 +125,14 @@ function renderTiposColheita() {
   preencherSelect($('#c-tipo'), tipos, $('#c-tipo').value || localStorage.getItem('ultimoTipo'));
 }
 $('#c-lote').addEventListener('change', renderTiposColheita);
+const usaTara = () => tara() > 0 && $('#c-tara').checked;
+function atualizarLiquido() {
+  $('#c-peso-rotulo').textContent = usaTara() ? 'Peso na balança, com a cesta (gramas)' : 'Peso colhido (gramas)';
+  const b = num($('#c-peso').value);
+  $('#c-liquido').textContent = usaTara() && b ? (b - tara() > 0 ? `Cogumelo (sem a cesta): ${fmtG(b - tara())}` : 'Peso menor que a tara da cesta.') : '';
+}
+$('#c-peso').addEventListener('input', atualizarLiquido);
+$('#c-tara').addEventListener('change', atualizarLiquido);
 $('#lista-hoje').addEventListener('click', (ev) => {
   const id = ev.target.dataset.apagar;
   if (!id) return;
@@ -130,20 +142,24 @@ $('#lista-hoje').addEventListener('click', (ev) => {
 });
 $('#form-colheita').addEventListener('submit', (ev) => {
   ev.preventDefault();
-  const peso = num($('#c-peso').value);
+  const bruto = num($('#c-peso').value);
+  const t = usaTara() ? tara() : 0;
+  const peso = bruto - t;
+  if (t && peso <= 0) return toast('O peso é menor que a tara da cesta', true);
   if (peso <= 0) return toast('Informe o peso em gramas', true);
   if (peso > 50000 && !confirm(`${fmtG(peso)} é muito. O peso está mesmo em gramas?`)) return;
   const a = agora();
   const reg = {
     id: novoId('C'), data: $('#c-data').value || a.data, hora: $('#c-hora').value || a.hora,
     codigo_lote: $('#c-lote').value, tipo: $('#c-tipo').value, peso_g: peso,
-    pesado_por: $('#c-pessoa').value, observacoes: $('#c-obs').value.trim(),
+    pesado_por: $('#c-pessoa').value,
+    observacoes: [$('#c-obs').value.trim(), t ? `tara ${t} g descontada (balança ${bruto} g)` : ''].filter(Boolean).join(' · '),
   };
   if (!reg.codigo_lote || !reg.tipo) return toast('Escolha o lote e o tipo', true);
   gravar('Colheitas', reg); salvar();
   localStorage.setItem('ultimoLote', reg.codigo_lote); localStorage.setItem('ultimoTipo', reg.tipo);
   $('#c-peso').value = ''; $('#c-obs').value = ''; $('#c-data').value = ''; $('#c-hora').value = '';
-  toast(`Salvo: ${fmtG(peso)} · ${reg.tipo}`);
+  toast(`Salvo: ${fmtG(peso)} · ${reg.tipo}${t ? ' (já sem a cesta)' : ''}`);
   renderColheita(); atualizarSync(); sincronizar();
 });
 
@@ -328,14 +344,14 @@ function renderResumo() {
 
 /* ---------- ajustes ---------- */
 function renderAjustes() {
-  $('#a-url').value = E.cfg.url; $('#a-chave').value = E.cfg.chave; $('#a-peso-saco').value = pesoSaco(); $('#a-peso-bloco').value = pesoBloco();
+  $('#a-url').value = E.cfg.url; $('#a-chave').value = E.cfg.chave; $('#a-peso-saco').value = pesoSaco(); $('#a-peso-bloco').value = pesoBloco(); $('#a-tara').value = tara() || '';
   preencherSelect($('#a-pessoa'), listas('pessoas'), E.cfg.pessoa, 'Escolha…');
   $('#a-status').textContent = (E.ultimaSync ? `Última sincronização: ${new Date(E.ultimaSync).toLocaleString('pt-BR')}` : 'Ainda não sincronizou.') + (E.ultimoErro ? ` Último erro: ${E.ultimoErro}` : '');
   $('#a-info').textContent = `${E.Lotes.length} lotes de Shimeji, ${E.Shiitake.length} de Shiitake, ${E.Colheitas.length} colheitas. ${pendentes()} aguardando envio. Perfil: ${E.papel === 'admin' ? 'administrador' : E.papel === 'equipe' ? 'equipe (só colheitas)' : 'ainda não sincronizou'}. Versão ${VERSAO}.`;
 }
 $('#form-ajustes').addEventListener('submit', (ev) => {
   ev.preventDefault();
-  E.cfg = { url: $('#a-url').value.trim(), chave: $('#a-chave').value, pessoa: $('#a-pessoa').value, pesoSaco: num($('#a-peso-saco').value) || 8, pesoBloco: num($('#a-peso-bloco').value) || 2 };
+  E.cfg = { url: $('#a-url').value.trim(), chave: $('#a-chave').value, pessoa: $('#a-pessoa').value, pesoSaco: num($('#a-peso-saco').value) || 8, pesoBloco: num($('#a-peso-bloco').value) || 2, tara: Math.max(0, num($('#a-tara').value)) };
   salvar(); toast('Ajustes salvos'); sincronizar(true);
 });
 $('#btn-reset').addEventListener('click', () => {
@@ -463,7 +479,7 @@ setInterval(() => { if (pendentes()) sincronizar(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
 
 /* ---------- inicialização ---------- */
-const VERSAO = '1.3.0';
+const VERSAO = '1.4.0';
 function renderTudo(semForm) {
   const ativa = $('.tela.ativa').id;
   if (ativa === 'tela-colheita') renderColheita();

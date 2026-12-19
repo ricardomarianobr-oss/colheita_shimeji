@@ -83,3 +83,6 @@ legend { color: var(--verde); font-weight: 600; padding: 0 4px; }
 .conv-barra span { position: absolute; left: 0; top: 0; bottom: 0; background: #38761D; border-radius: 3px; }
 .conv-barra .meta { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #CC3333; }
 .conv .pct { text-align: right; font-weight: 600; }
+
+label.check { display: flex; align-items: center; gap: 8px; color: var(--texto); font-size: .95rem; }
+label.check input { width: auto; margin: 0; transform: scale(1.3); }

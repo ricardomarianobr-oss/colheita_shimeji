@@ -29,9 +29,11 @@
         <label>Tipo
           <select id="c-tipo" required></select>
         </label>
-        <label>Peso colhido (gramas)
+        <label><span id="c-peso-rotulo">Peso colhido (gramas)</span>
           <input id="c-peso" type="number" inputmode="decimal" min="1" step="any" required placeholder="ex.: 350" class="grande">
         </label>
+        <label id="c-tara-box" class="check oculto"><input id="c-tara" type="checkbox" checked> <span id="c-tara-txt"></span></label>
+        <p id="c-liquido" class="dica"></p>
         <label>Quem pesou
           <select id="c-pessoa" required></select>
         </label>
@@ -118,6 +120,10 @@
         <label>Peso de cada bloco de Shiitake (kg)
           <input id="a-peso-bloco" type="number" inputmode="decimal" step="any" min="0.1" value="2">
         </label>
+        <label>Tara da cesta de colheita (gramas)
+          <input id="a-tara" type="number" inputmode="numeric" min="0" step="1" placeholder="0 = não pesa com cesta">
+        </label>
+        <p class="dica">Neste celular, o peso digitado é o da balança com a cesta, e o app desconta a tara antes de salvar. Cada celular tem a sua.</p>
         <label>Quem usa este celular
           <select id="a-pessoa"></select>
         </label>
