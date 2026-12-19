@@ -56,7 +56,7 @@
     <!-- LOTES -->
     <section id="tela-lotes" class="tela">
       <form id="form-lote" class="cartao" autocomplete="off">
-        <h2 id="titulo-form-lote">Cadastrar lote de composto</h2>
+        <h2 id="titulo-form-lote">Cadastrar lote</h2>
         <label>Código do lote
           <input id="l-codigo" type="text" required maxlength="40" placeholder="ex.: M006B">
         </label>
@@ -66,10 +66,13 @@
         </div>
         <datalist id="fornecedores"></datalist>
         <label>Observação <input id="l-obs" type="text" maxlength="200"></label>
+        <label id="l-choque-box" class="oculto">Data do choque térmico (Shiitake)
+          <input id="l-choque" type="date">
+        </label>
 
         <div id="l-tipos"></div>
         <button type="button" id="btn-add-tipo" class="secundario">+ Adicionar tipo de Shimeji</button>
-        <p class="dica">Para cada tipo, informe quantos sacos vieram. Composto = nº de sacos × peso do saco (Ajustes, padrão 8 kg). É a base da conversão (meta: 20%).</p>
+        <p class="dica">Shimeji: informe o nº de sacos (8 kg cada). Shiitake: nº de blocos (2 kg cada) e a data do choque térmico. Pesos ajustáveis em Ajustes. O peso do substrato é a base da conversão (meta: 20%).</p>
         <div class="linha">
           <button type="submit" class="primario">Salvar lote</button>
           <button type="button" id="btn-cancelar-lote" class="secundario oculto">Cancelar</button>
@@ -108,6 +111,9 @@
         <label>Peso de cada saco de composto (kg)
           <input id="a-peso-saco" type="number" inputmode="decimal" step="any" min="0.1" value="8">
         </label>
+        <label>Peso de cada bloco de Shiitake (kg)
+          <input id="a-peso-bloco" type="number" inputmode="decimal" step="any" min="0.1" value="2">
+        </label>
         <label>Quem usa este celular
           <select id="a-pessoa"></select>
         </label>
@@ -120,9 +126,10 @@
         <div class="botoes">
           <button type="button" class="secundario" data-exportar="Colheitas">Colheitas</button>
           <button type="button" class="secundario" data-exportar="Lotes">Lotes</button>
+          <button type="button" class="secundario" data-exportar="Shiitake">Shiitake</button>
         </div>
         <h2>Importar CSV</h2>
-        <p class="dica">Aceita arquivos com os mesmos cabeçalhos da planilha (Colheitas ou Lotes). Registros com o mesmo id são atualizados, não duplicados.</p>
+        <p class="dica">Aceita arquivos com os mesmos cabeçalhos da planilha (Colheitas, Lotes ou Shiitake). Registros com o mesmo id são atualizados, não duplicados.</p>
         <input id="a-importar" type="file" accept=".csv,text/csv">
         <p id="a-importar-status" class="dica"></p>
       </div>
@@ -150,7 +157,7 @@
       <legend>Tipo</legend>
       <div class="linha">
         <label>Tipo de Shimeji <select class="t-tipo" required></select></label>
-        <label>Nº de sacos <input class="t-qtd" type="number" inputmode="numeric" min="1" max="500" required></label>
+        <label><span class="t-qtd-rotulo">Nº de sacos</span> <input class="t-qtd" type="number" inputmode="numeric" min="1" max="500" required></label>
       </div>
       <p class="t-total dica"></p>
       <button type="button" class="t-remover link">remover este tipo</button>

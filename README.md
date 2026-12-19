@@ -5,8 +5,9 @@ Funciona sem internet e sincroniza com a planilha Google "Controle de Produção
 
 ## O que o app faz
 
-- **Lotes**: código, data de aquisição, fornecedor, observação e, para cada tipo de Shimeji, o nº de sacos.
-  Composto = nº de sacos × peso do saco (padrão 8 kg, ajustável em Ajustes).
+- **Lotes**: código, data de aquisição, fornecedor, observação e, para cada tipo, a quantidade.
+  Shimeji: nº de sacos × 8 kg (aba Lotes). Shiitake: nº de blocos × 2 kg e data do choque térmico (aba Shiitake).
+  Os pesos de saco e bloco são ajustáveis em Ajustes.
 - **Colheita**: lote, tipo, peso em gramas, quem pesou. Data e hora são automáticas (podem ser corrigidas).
 - **Resumo**: conversão por lote e tipo (peso colhido ÷ peso do composto), com a meta de 20% e quanto falta; colheita por dia.
 - **CSV**: exporta Colheitas e Lotes; importa CSV com os mesmos cabeçalhos da planilha (sem duplicar, pelo `id`).
@@ -26,6 +27,9 @@ Uma colheita já sincronizada só pode ser corrigida ou apagada na planilha.
    Executar como: **Eu**. Quem pode acessar: **Qualquer pessoa**. Clique em Implantar e autorize.
 5. Copie a URL que termina em `/exec`.
 
+Para atualizar o script depois (quando o código mudar): cole o novo conteúdo, salve e vá em
+**Implantar > Gerenciar implantações > lápis (editar) > Versão: Nova versão > Implantar**. A URL continua a mesma.
+
 ### 2. Em cada celular
 1. Abra o endereço do app no Chrome.
 2. Menu ⋮ > **Adicionar à tela inicial** (ou **Instalar app**).
@@ -33,6 +37,7 @@ Uma colheita já sincronizada só pode ser corrigida ou apagada na planilha.
 
 ### Abas da planilha usadas
 - `Lotes`: codigo_lote, data_aquisicao, fornecedor, tipo, quantidade, unidade, observacoes
+- `Shiitake`: mesmos cabeçalhos de Lotes + data_choque_termico
 - `Colheitas`: id, data, hora, codigo_lote, tipo, peso_g, pesado_por, observacoes
 - `Listas`: colunas `tipos` e `pessoas` alimentam as listas do app.
 

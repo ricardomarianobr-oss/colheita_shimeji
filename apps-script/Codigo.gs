@@ -16,14 +16,15 @@ var CHAVE = 'troque-esta-senha';
 
 var ESQUEMA = {
   Lotes:     ['codigo_lote', 'data_aquisicao', 'fornecedor', 'tipo', 'quantidade', 'unidade', 'observacoes'],
+  Shiitake:  ['codigo_lote', 'data_aquisicao', 'fornecedor', 'tipo', 'quantidade', 'unidade', 'observacoes', 'data_choque_termico'],
   Colheitas: ['id', 'data', 'hora', 'codigo_lote', 'tipo', 'peso_g', 'pesado_por', 'observacoes']
 };
 
 // Colunas guardadas como texto puro (evita o Sheets converter datas/horas).
-var TEXTO = ['codigo_lote', 'data_aquisicao', 'data', 'hora', 'id', 'tipo', 'fornecedor', 'unidade', 'pesado_por', 'observacoes'];
+var TEXTO = ['codigo_lote', 'data_aquisicao', 'data_choque_termico', 'data', 'hora', 'id', 'tipo', 'fornecedor', 'unidade', 'pesado_por', 'observacoes'];
 
 function chaveDe(aba, reg) {
-  if (aba === 'Lotes') return String(reg.codigo_lote) + '|' + String(reg.tipo);
+  if (aba !== 'Colheitas') return String(reg.codigo_lote) + '|' + String(reg.tipo);
   return String(reg.id);
 }
 

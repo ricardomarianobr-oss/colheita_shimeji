@@ -5,29 +5,34 @@ const META = 0.20;
 const CHAVE_LS = 'shimeji_v1';
 const ESQUEMA = {
   Lotes:     ['codigo_lote', 'data_aquisicao', 'fornecedor', 'tipo', 'quantidade', 'unidade', 'observacoes'],
+  Shiitake:  ['codigo_lote', 'data_aquisicao', 'fornecedor', 'tipo', 'quantidade', 'unidade', 'observacoes', 'data_choque_termico'],
   Colheitas: ['id', 'data', 'hora', 'codigo_lote', 'tipo', 'peso_g', 'pesado_por', 'observacoes'],
 };
 const LISTAS_PADRAO = {
-  tipos: ['Shimeji branco', 'Shimeji Cinza', 'Shimeji Salmão'],
+  tipos: ['Shimeji branco', 'Shimeji Cinza', 'Shimeji Salmão', 'Shiitake'],
   pessoas: ['Ricardo', 'Tomoko', 'Caseiro'],
 };
 const REMOVIDO = 'removido';
 
 /* ---------- estado ---------- */
 function estadoVazio() {
-  return { Lotes: [], Colheitas: [], listas: {}, cfg: { url: '', chave: '', pessoa: '', pesoSaco: 8 }, ultimaSync: null, dispositivo: Math.random().toString(36).slice(2, 6) };
+  return { Lotes: [], Shiitake: [], Colheitas: [], listas: {}, cfg: { url: '', chave: '', pessoa: '', pesoSaco: 8, pesoBloco: 2 }, ultimaSync: null, dispositivo: Math.random().toString(36).slice(2, 6) };
 }
 let E = carregar();
 function carregar() {
   try {
     const s = JSON.parse(localStorage.getItem(CHAVE_LS));
-    if (s && s.Colheitas) return Object.assign(estadoVazio(), s);
+    if (s && s.Colheitas) { const e = Object.assign(estadoVazio(), s); e.cfg = Object.assign(estadoVazio().cfg, s.cfg); return e; }
   } catch (e) { /* ignora */ }
   return estadoVazio();
 }
 function salvar() { localStorage.setItem(CHAVE_LS, JSON.stringify(E)); }
 
-const chave = (aba, r) => aba === 'Lotes' ? `${r.codigo_lote}|${r.tipo}` : String(r.id);
+const chave = (aba, r) => aba === 'Colheitas' ? String(r.id) : `${r.codigo_lote}|${r.tipo}`;
+const SHIITAKE = 'Shiitake';
+const ehShiitake = (tipo) => String(tipo).trim().toLowerCase() === 'shiitake';
+const abaDe = (tipo) => ehShiitake(tipo) ? 'Shiitake' : 'Lotes';
+const todosLotes = () => [...E.Lotes, ...E.Shiitake];
 const listas = (n) => (E.listas[n] && E.listas[n].length ? E.listas[n] : LISTAS_PADRAO[n]);
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : 0; };
 const pad = (n) => String(n).padStart(2, '0');
@@ -48,7 +53,8 @@ function gravar(aba, reg) {
   if (i >= 0) E[aba][i] = reg; else E[aba].push(reg);
 }
 const pesoSaco = () => num(E.cfg.pesoSaco) || 8;
-const pendentes = () => ['Lotes', 'Colheitas'].reduce((s, a) => s + E[a].filter((r) => r._pend).length, 0);
+const pesoBloco = () => num(E.cfg.pesoBloco) || 2;
+const pendentes = () => ['Lotes', 'Shiitake', 'Colheitas'].reduce((s, a) => s + E[a].filter((r) => r._pend).length, 0);
 
 function toast(msg, erro) {
   const t = $('#toast');
@@ -68,14 +74,17 @@ function irPara(tela) {
 /* ---------- lotes: consultas ---------- */
 function lotesAgrupados() {
   const m = new Map();
-  for (const l of E.Lotes) {
-    if (!m.has(l.codigo_lote)) m.set(l.codigo_lote, { codigo: l.codigo_lote, data: l.data_aquisicao, fornecedor: l.fornecedor, obs: l.observacoes, tipos: [] });
+  for (const l of todosLotes()) {
+    if (!m.has(l.codigo_lote)) m.set(l.codigo_lote, { codigo: l.codigo_lote, data: l.data_aquisicao, fornecedor: l.fornecedor, obs: l.observacoes, choque: l.data_choque_termico || '', tipos: [] });
     m.get(l.codigo_lote).tipos.push(l);
   }
   return [...m.values()].sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.codigo).localeCompare(String(a.codigo)));
 }
 function compostoKg(l) {
-  return String(l.unidade).toLowerCase() === 'kg' ? num(l.quantidade) : num(l.quantidade) * pesoSaco();
+  const u = String(l.unidade).toLowerCase();
+  if (u === 'kg') return num(l.quantidade);
+  if (u === 'blocos' || ehShiitake(l.tipo)) return num(l.quantidade) * pesoBloco();
+  return num(l.quantidade) * pesoSaco();
 }
 const colhidoG = (cod, tipo) => E.Colheitas.filter((c) => c.codigo_lote === cod && (!tipo || c.tipo === tipo)).reduce((s, c) => s + num(c.peso_g), 0);
 
@@ -107,7 +116,7 @@ function renderColheita() {
 }
 function renderTiposColheita() {
   const cod = $('#c-lote').value;
-  const tipos = E.Lotes.filter((l) => l.codigo_lote === cod).map((l) => l.tipo);
+  const tipos = todosLotes().filter((l) => l.codigo_lote === cod && l.observacoes !== REMOVIDO).map((l) => l.tipo);
   preencherSelect($('#c-tipo'), tipos, $('#c-tipo').value || localStorage.getItem('ultimoTipo'));
 }
 $('#c-lote').addEventListener('change', renderTiposColheita);
@@ -144,13 +153,22 @@ function addBlocoTipo(tipo, qtdInicial) {
   preencherSelect($('.t-tipo', f), listas('tipos'), tipo);
   const qtd = $('.t-qtd', f);
   const totalTipo = () => {
-    const tot = num(qtd.value) * pesoSaco();
-    $('.t-total', f).textContent = tot ? `Composto: ${fmtKg(tot)} · meta 20% = ${fmtKg(tot * META)} de cogumelo` : '';
+    const shii = ehShiitake($('.t-tipo', f).value);
+    $('.t-qtd-rotulo', f).textContent = shii ? 'Nº de blocos' : 'Nº de sacos';
+    const tot = num(qtd.value) * (shii ? pesoBloco() : pesoSaco());
+    $('.t-total', f).textContent = tot ? `Substrato: ${fmtKg(tot)} · meta 20% = ${fmtKg(tot * META)} de cogumelo` : '';
+    atualizarChoque();
   };
   qtd.addEventListener('input', totalTipo);
-  $('.t-remover', f).addEventListener('click', () => f.remove());
+  $('.t-tipo', f).addEventListener('change', totalTipo);
+  $('.t-remover', f).addEventListener('click', () => { f.remove(); atualizarChoque(); });
   $('#l-tipos').append(f);
-  if (qtdInicial) { qtd.value = qtdInicial; totalTipo(); }
+  if (qtdInicial) qtd.value = qtdInicial;
+  totalTipo();
+}
+function atualizarChoque() {
+  const tem = $$('.bloco-tipo .t-tipo').some((s) => ehShiitake(s.value));
+  $('#l-choque-box').classList.toggle('oculto', !tem);
 }
 $('#btn-add-tipo').addEventListener('click', () => addBlocoTipo());
 $('#btn-cancelar-lote').addEventListener('click', limparFormLote);
@@ -160,7 +178,7 @@ function limparFormLote() {
   $('#l-codigo').readOnly = false;
   $('#l-tipos').innerHTML = '';
   $('#l-data').value = agora().data;
-  $('#titulo-form-lote').textContent = 'Cadastrar lote de composto';
+  $('#titulo-form-lote').textContent = 'Cadastrar lote';
   $('#btn-cancelar-lote').classList.add('oculto');
   addBlocoTipo();
 }
@@ -169,7 +187,8 @@ function editarLote(cod) {
   if (!g) return;
   editando = cod;
   $('#l-codigo').value = g.codigo; $('#l-codigo').readOnly = true;
-  $('#l-data').value = g.data; $('#l-fornecedor').value = g.fornecedor; $('#l-obs').value = g.obs || '';
+  $('#l-data').value = g.data; $('#l-fornecedor').value = g.fornecedor; $('#l-obs').value = g.obs === REMOVIDO ? '' : (g.obs || '');
+  $('#l-choque').value = g.choque || '';
   $('#l-tipos').innerHTML = '';
   g.tipos.filter((t) => t.observacoes !== REMOVIDO).forEach((t) => addBlocoTipo(t.tipo, t.quantidade));
   $('#titulo-form-lote').textContent = `Editar lote ${cod}`;
@@ -179,21 +198,23 @@ function editarLote(cod) {
 $('#form-lote').addEventListener('submit', (ev) => {
   ev.preventDefault();
   const cod = $('#l-codigo').value.trim();
-  if (!editando && E.Lotes.some((l) => l.codigo_lote === cod)) return toast('Já existe um lote com esse código', true);
+  if (!editando && todosLotes().some((l) => l.codigo_lote === cod)) return toast('Já existe um lote com esse código', true);
   const blocos = $$('.bloco-tipo');
   if (!blocos.length) return toast('Adicione pelo menos um tipo', true);
   const tipos = blocos.map((b) => $('.t-tipo', b).value);
   if (new Set(tipos).size !== tipos.length) return toast('O mesmo tipo aparece duas vezes', true);
+  if (tipos.some(ehShiitake) && tipos.length > 1) return toast('Lote de Shiitake não pode ter outros tipos', true);
   const base = { codigo_lote: cod, data_aquisicao: $('#l-data').value, fornecedor: $('#l-fornecedor').value.trim(), observacoes: $('#l-obs').value.trim() };
   for (const b of blocos) {
     const tipo = $('.t-tipo', b).value;
     const qtd = parseInt($('.t-qtd', b).value, 10) || 0;
-    gravar('Lotes', { ...base, tipo, quantidade: qtd, unidade: 'sacos' });
+    if (ehShiitake(tipo)) gravar('Shiitake', { ...base, tipo, quantidade: qtd, unidade: 'blocos', data_choque_termico: $('#l-choque').value });
+    else gravar('Lotes', { ...base, tipo, quantidade: qtd, unidade: 'sacos' });
   }
   if (editando) {
     // tipos retirados na edição: zera a quantidade (a linha continua na planilha)
-    E.Lotes.filter((l) => l.codigo_lote === cod && !tipos.includes(l.tipo) && num(l.quantidade) > 0).forEach((l) => {
-      gravar('Lotes', { ...l, quantidade: 0, observacoes: REMOVIDO });
+    todosLotes().filter((l) => l.codigo_lote === cod && !tipos.includes(l.tipo) && num(l.quantidade) > 0).forEach((l) => {
+      gravar(abaDe(l.tipo), { ...l, quantidade: 0, observacoes: REMOVIDO });
     });
   }
   salvar();
@@ -202,14 +223,14 @@ $('#form-lote').addEventListener('submit', (ev) => {
   limparFormLote(); renderLotes(); atualizarSync(); sincronizar();
 });
 function renderLotes() {
-  $('#fornecedores').innerHTML = [...new Set(E.Lotes.map((l) => l.fornecedor).filter(Boolean))].map((f) => `<option value="${esc(f)}">`).join('');
+  $('#fornecedores').innerHTML = [...new Set(todosLotes().map((l) => l.fornecedor).filter(Boolean))].map((f) => `<option value="${esc(f)}">`).join('');
   const lotes = lotesAgrupados();
   $('#lista-lotes').innerHTML = lotes.length ? lotes.map((g) => `
     <div class="lote">
-      <div class="lote-cab"><b>${esc(g.codigo)}</b><span>${fmtData(g.data)} · ${esc(g.fornecedor)}</span>
+      <div class="lote-cab"><b>${esc(g.codigo)}</b><span>${fmtData(g.data)} · ${esc(g.fornecedor)}${g.choque ? ' · choque térmico ' + fmtData(g.choque) : ''}</span>
         <button class="link" data-editar="${esc(g.codigo)}">editar</button></div>
       ${g.tipos.filter((t) => t.observacoes !== REMOVIDO).map((t) =>
-        `<div class="lote-tipo">${esc(t.tipo)}: ${esc(t.quantidade)} ${esc(t.unidade)} · ${fmtKg(compostoKg(t))} de composto</div>`).join('')}
+        `<div class="lote-tipo">${esc(t.tipo)}: ${esc(t.quantidade)} ${esc(t.unidade)} · ${fmtKg(compostoKg(t))} de substrato</div>`).join('')}
       ${g.tipos.some((t) => t._pend) ? '<small class="pend">aguardando sincronizar</small>' : ''}
     </div>`).join('') : '<p class="vazio">Nenhum lote cadastrado.</p>';
 }
@@ -257,14 +278,14 @@ function renderResumo() {
 
 /* ---------- ajustes ---------- */
 function renderAjustes() {
-  $('#a-url').value = E.cfg.url; $('#a-chave').value = E.cfg.chave; $('#a-peso-saco').value = pesoSaco();
+  $('#a-url').value = E.cfg.url; $('#a-chave').value = E.cfg.chave; $('#a-peso-saco').value = pesoSaco(); $('#a-peso-bloco').value = pesoBloco();
   preencherSelect($('#a-pessoa'), listas('pessoas'), E.cfg.pessoa, 'Escolha…');
   $('#a-status').textContent = E.ultimaSync ? `Última sincronização: ${new Date(E.ultimaSync).toLocaleString('pt-BR')}` : 'Ainda não sincronizou.';
-  $('#a-info').textContent = `${E.Lotes.length} linhas de lote, ${E.Colheitas.length} colheitas. ${pendentes()} aguardando envio. Versão ${VERSAO}.`;
+  $('#a-info').textContent = `${E.Lotes.length} lotes de Shimeji, ${E.Shiitake.length} de Shiitake, ${E.Colheitas.length} colheitas. ${pendentes()} aguardando envio. Versão ${VERSAO}.`;
 }
 $('#form-ajustes').addEventListener('submit', (ev) => {
   ev.preventDefault();
-  E.cfg = { url: $('#a-url').value.trim(), chave: $('#a-chave').value, pessoa: $('#a-pessoa').value, pesoSaco: num($('#a-peso-saco').value) || 8 };
+  E.cfg = { url: $('#a-url').value.trim(), chave: $('#a-chave').value, pessoa: $('#a-pessoa').value, pesoSaco: num($('#a-peso-saco').value) || 8, pesoBloco: num($('#a-peso-bloco').value) || 2 };
   salvar(); toast('Ajustes salvos'); sincronizar(true);
 });
 $('#btn-reset').addEventListener('click', () => {
@@ -307,14 +328,14 @@ $('#a-importar').addEventListener('change', async (ev) => {
   if (!f) return;
   const linhas = lerCSV(await f.text());
   const cab = (linhas[0] || []).map((c) => c.trim());
-  const aba = Object.keys(ESQUEMA).find((a) => ESQUEMA[a].every((c) => cab.includes(c)));
+  const aba = Object.keys(ESQUEMA).sort((a, b) => ESQUEMA[b].length - ESQUEMA[a].length).find((a) => ESQUEMA[a].every((c) => cab.includes(c)));
   const st = $('#a-importar-status');
   if (!aba) { st.textContent = 'Cabeçalhos não reconhecidos. Use os mesmos nomes de coluna da planilha.'; ev.target.value = ''; return; }
   let n = 0;
   for (const l of linhas.slice(1)) {
     const r = {}; ESQUEMA[aba].forEach((c) => { r[c] = (l[cab.indexOf(c)] ?? '').trim(); });
-    if (aba !== 'Lotes' && !r.id) continue;
-    if (aba === 'Lotes' && (!r.codigo_lote || !r.tipo)) continue;
+    if (aba === 'Colheitas' && !r.id) continue;
+    if (aba !== 'Colheitas' && (!r.codigo_lote || !r.tipo)) continue;
     ['peso_g', 'quantidade'].forEach((c) => { if (c in r && r[c] !== '') r[c] = num(r[c]); });
     gravar(aba, r); n++;
   }
@@ -366,6 +387,7 @@ async function sincronizar(avisar) {
     E.ultimaSync = new Date().toISOString();
     salvar(); atualizarSync();
     if (avisar) toast('Sincronizado com a planilha ✓');
+    if (pendentes()) setTimeout(() => sincronizar(), 500); // algo foi salvo durante o envio
   } catch (e) {
     atualizarSync('erro');
     if (avisar) toast('Não sincronizou: ' + (e.name === 'AbortError' ? 'rede lenta' : e.message) + '. Tenta de novo depois.', true);
@@ -380,7 +402,7 @@ setInterval(() => { if (pendentes()) sincronizar(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
 
 /* ---------- inicialização ---------- */
-const VERSAO = '1.0.1';
+const VERSAO = '1.1.0';
 function renderTudo(semForm) {
   const ativa = $('.tela.ativa').id;
   if (ativa === 'tela-colheita') renderColheita();
