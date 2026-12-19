@@ -280,7 +280,7 @@ function renderResumo() {
 function renderAjustes() {
   $('#a-url').value = E.cfg.url; $('#a-chave').value = E.cfg.chave; $('#a-peso-saco').value = pesoSaco(); $('#a-peso-bloco').value = pesoBloco();
   preencherSelect($('#a-pessoa'), listas('pessoas'), E.cfg.pessoa, 'Escolha…');
-  $('#a-status').textContent = E.ultimaSync ? `Última sincronização: ${new Date(E.ultimaSync).toLocaleString('pt-BR')}` : 'Ainda não sincronizou.';
+  $('#a-status').textContent = (E.ultimaSync ? `Última sincronização: ${new Date(E.ultimaSync).toLocaleString('pt-BR')}` : 'Ainda não sincronizou.') + (E.ultimoErro ? ` Último erro: ${E.ultimoErro}` : '');
   $('#a-info').textContent = `${E.Lotes.length} lotes de Shimeji, ${E.Shiitake.length} de Shiitake, ${E.Colheitas.length} colheitas. ${pendentes()} aguardando envio. Versão ${VERSAO}.`;
 }
 $('#form-ajustes').addEventListener('submit', (ev) => {
@@ -366,7 +366,12 @@ async function sincronizar(avisar) {
     const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 45000);
     const resp = await fetch(E.cfg.url, { method: 'POST', body: JSON.stringify({ chave: E.cfg.chave, dados }), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctrl.signal, redirect: 'follow' });
     clearTimeout(to);
-    const j = await resp.json();
+    const txt = await resp.text();
+    let j;
+    try { j = JSON.parse(txt); } catch (x) {
+      throw new Error(/accounts\.google|ServiceLogin|signin/i.test(txt) ? 'o script pediu login. Na implantação, "Quem pode acessar" deve ser "Qualquer pessoa"'
+        : `resposta inesperada do script (HTTP ${resp.status}). Confira se a URL termina em /exec`);
+    }
     if (!j.ok) throw new Error(j.erro || 'erro no servidor');
     // Planilha é a referência; mantém só o que foi criado/alterado durante o envio.
     for (const aba of Object.keys(ESQUEMA)) {
@@ -384,13 +389,15 @@ async function sincronizar(avisar) {
       E.listas = {};
       ['tipos', 'pessoas'].forEach((n) => { if (j.dados.Listas[n] && j.dados.Listas[n].length) E.listas[n] = j.dados.Listas[n]; });
     }
-    E.ultimaSync = new Date().toISOString();
+    E.ultimaSync = new Date().toISOString(); E.ultimoErro = '';
     salvar(); atualizarSync();
     if (avisar) toast('Sincronizado com a planilha ✓');
     if (pendentes()) setTimeout(() => sincronizar(), 500); // algo foi salvo durante o envio
   } catch (e) {
     atualizarSync('erro');
-    if (avisar) toast('Não sincronizou: ' + (e.name === 'AbortError' ? 'rede lenta' : e.message) + '. Tenta de novo depois.', true);
+    const msg = e.name === 'AbortError' ? 'rede lenta' : e.name === 'TypeError' ? 'o script não respondeu (confira a URL /exec e o acesso "Qualquer pessoa")' : e.message;
+    E.ultimoErro = msg; salvar();
+    if (avisar) toast('Não sincronizou: ' + msg, true);
   } finally {
     sincronizando = false;
     renderTudo(true);
@@ -402,7 +409,7 @@ setInterval(() => { if (pendentes()) sincronizar(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
 
 /* ---------- inicialização ---------- */
-const VERSAO = '1.1.0';
+const VERSAO = '1.1.1';
 function renderTudo(semForm) {
   const ativa = $('.tela.ativa').id;
   if (ativa === 'tela-colheita') renderColheita();
