@@ -100,7 +100,7 @@ function renderColheita() {
   const lotes = lotesAgrupados();
   const selL = $('#c-lote');
   const atual = selL.value || localStorage.getItem('ultimoLote') || '';
-  preencherSelect(selL, lotes.map((l) => [l.codigo, `${l.codigo} (${fmtData(l.data)})`]), atual, lotes.length ? null : 'Cadastre um lote primeiro');
+  preencherSelect(selL, lotes.map((l) => [l.codigo, l.data ? `${l.codigo} (${fmtData(l.data)})` : l.codigo]), atual, lotes.length ? null : 'Cadastre um lote primeiro');
   renderTiposColheita();
   preencherSelect($('#c-pessoa'), listas('pessoas'), $('#c-pessoa').value || E.cfg.pessoa);
 
@@ -227,10 +227,10 @@ function renderLotes() {
   const lotes = lotesAgrupados();
   $('#lista-lotes').innerHTML = lotes.length ? lotes.map((g) => `
     <div class="lote">
-      <div class="lote-cab"><b>${esc(g.codigo)}</b><span>${fmtData(g.data)} · ${esc(g.fornecedor)}${g.choque ? ' · choque térmico ' + fmtData(g.choque) : ''}</span>
+      <div class="lote-cab"><b>${esc(g.codigo)}</b><span>${[fmtData(g.data), esc(g.fornecedor)].filter(Boolean).join(' · ')}${g.choque ? ' · choque térmico ' + fmtData(g.choque) : ''}</span>
         <button class="link" data-editar="${esc(g.codigo)}">editar</button></div>
       ${g.tipos.filter((t) => t.observacoes !== REMOVIDO).map((t) =>
-        `<div class="lote-tipo">${esc(t.tipo)}: ${esc(t.quantidade)} ${esc(t.unidade)} · ${fmtKg(compostoKg(t))} de substrato</div>`).join('')}
+        `<div class="lote-tipo">${esc(t.tipo)}: ${t.quantidade === '' || t.quantidade == null ? 'quantidade a definir' : `${esc(t.quantidade)} ${esc(t.unidade)} · ${fmtKg(compostoKg(t))} de substrato`}</div>`).join('')}
       ${g.tipos.some((t) => t._pend) ? '<small class="pend">aguardando sincronizar</small>' : ''}
     </div>`).join('') : '<p class="vazio">Nenhum lote cadastrado.</p>';
 }
@@ -255,7 +255,7 @@ function renderResumo() {
       const falta = Math.max(0, comp * META - col);
       return `<tr><td>${esc(t.tipo)}</td><td>${fmtKg(comp)}</td><td>${fmtKg(col)}</td>
         <td class="${conv >= META ? 'ok' : 'ruim'}"><b>${comp ? fmtPct(conv) : '—'}</b>${comp ? barra(conv) : ''}
-        <small>${falta > 0 ? 'faltam ' + fmtKg(falta) : 'meta atingida'}</small></td></tr>`;
+        <small>${!comp ? 'sem quantidade de composto' : falta > 0 ? 'faltam ' + fmtKg(falta) : 'meta atingida'}</small></td></tr>`;
     }).join('');
     const convT = totC ? totG / totC : 0;
     return `<div class="lote"><div class="lote-cab"><b>${esc(g.codigo)}</b><span>${fmtData(g.data)} · ${esc(g.fornecedor)}</span></div>
@@ -409,7 +409,7 @@ setInterval(() => { if (pendentes()) sincronizar(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
 
 /* ---------- inicialização ---------- */
-const VERSAO = '1.1.1';
+const VERSAO = '1.1.2';
 function renderTudo(semForm) {
   const ativa = $('.tela.ativa').id;
   if (ativa === 'tela-colheita') renderColheita();
