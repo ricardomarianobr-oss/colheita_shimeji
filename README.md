@@ -22,7 +22,8 @@ Uma colheita já sincronizada só pode ser corrigida ou apagada na planilha.
 ### 1. Script da planilha (no computador)
 1. Abra a planilha > **Extensões > Apps Script**.
 2. Apague o conteúdo de `Código.gs` e cole o arquivo [`apps-script/Codigo.gs`](apps-script/Codigo.gs).
-3. Na linha `var CHAVE = 'troque-esta-senha';` troque por uma senha sua.
+3. Troque as duas senhas no início do script: `CHAVE_ADMIN` (só o Ricardo; cadastra e edita lotes)
+   e `CHAVE` (Tomoko e caseiro; registram colheitas e veem o resumo). O script recusa lotes enviados com a senha da equipe.
 4. **Implantar > Nova implantação** > engrenagem > **App da Web**.
    Executar como: **Eu**. Quem pode acessar: **Qualquer pessoa**. Clique em Implantar e autorize.
 5. Copie a URL que termina em `/exec`.

@@ -32,6 +32,7 @@ const chave = (aba, r) => aba === 'Colheitas' ? String(r.id) : `${r.codigo_lote}
 const SHIITAKE = 'Shiitake';
 const ehShiitake = (tipo) => String(tipo).trim().toLowerCase() === 'shiitake';
 const abaDe = (tipo) => ehShiitake(tipo) ? 'Shiitake' : 'Lotes';
+const ehAdmin = () => E.papel === 'admin';
 const todosLotes = () => [...E.Lotes, ...E.Shiitake];
 const listas = (n) => (E.listas[n] && E.listas[n].length ? E.listas[n] : LISTAS_PADRAO[n]);
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : 0; };
@@ -223,12 +224,14 @@ $('#form-lote').addEventListener('submit', (ev) => {
   limparFormLote(); renderLotes(); atualizarSync(); sincronizar();
 });
 function renderLotes() {
+  $('#form-lote').classList.toggle('oculto', !ehAdmin());
+  $('#aviso-lotes').classList.toggle('oculto', ehAdmin());
   $('#fornecedores').innerHTML = [...new Set(todosLotes().map((l) => l.fornecedor).filter(Boolean))].map((f) => `<option value="${esc(f)}">`).join('');
   const lotes = lotesAgrupados();
   $('#lista-lotes').innerHTML = lotes.length ? lotes.map((g) => `
     <div class="lote">
       <div class="lote-cab"><b>${esc(g.codigo)}</b><span>${[fmtData(g.data), esc(g.fornecedor)].filter(Boolean).join(' · ')}${g.choque ? ' · choque térmico ' + fmtData(g.choque) : ''}</span>
-        <button class="link" data-editar="${esc(g.codigo)}">editar</button></div>
+        ${ehAdmin() ? `<button class="link" data-editar="${esc(g.codigo)}">editar</button>` : ''}</div>
       ${g.tipos.filter((t) => t.observacoes !== REMOVIDO).map((t) =>
         `<div class="lote-tipo">${esc(t.tipo)}: ${t.quantidade === '' || t.quantidade == null ? 'quantidade a definir' : `${esc(t.quantidade)} ${esc(t.unidade)} · ${fmtKg(compostoKg(t))} de substrato`}</div>`).join('')}
       ${g.tipos.some((t) => t._pend) ? '<small class="pend">aguardando sincronizar</small>' : ''}
@@ -281,7 +284,7 @@ function renderAjustes() {
   $('#a-url').value = E.cfg.url; $('#a-chave').value = E.cfg.chave; $('#a-peso-saco').value = pesoSaco(); $('#a-peso-bloco').value = pesoBloco();
   preencherSelect($('#a-pessoa'), listas('pessoas'), E.cfg.pessoa, 'Escolha…');
   $('#a-status').textContent = (E.ultimaSync ? `Última sincronização: ${new Date(E.ultimaSync).toLocaleString('pt-BR')}` : 'Ainda não sincronizou.') + (E.ultimoErro ? ` Último erro: ${E.ultimoErro}` : '');
-  $('#a-info').textContent = `${E.Lotes.length} lotes de Shimeji, ${E.Shiitake.length} de Shiitake, ${E.Colheitas.length} colheitas. ${pendentes()} aguardando envio. Versão ${VERSAO}.`;
+  $('#a-info').textContent = `${E.Lotes.length} lotes de Shimeji, ${E.Shiitake.length} de Shiitake, ${E.Colheitas.length} colheitas. ${pendentes()} aguardando envio. Perfil: ${E.papel === 'admin' ? 'administrador' : E.papel === 'equipe' ? 'equipe (só colheitas)' : 'ainda não sincronizou'}. Versão ${VERSAO}.`;
 }
 $('#form-ajustes').addEventListener('submit', (ev) => {
   ev.preventDefault();
@@ -331,6 +334,7 @@ $('#a-importar').addEventListener('change', async (ev) => {
   const aba = Object.keys(ESQUEMA).sort((a, b) => ESQUEMA[b].length - ESQUEMA[a].length).find((a) => ESQUEMA[a].every((c) => cab.includes(c)));
   const st = $('#a-importar-status');
   if (!aba) { st.textContent = 'Cabeçalhos não reconhecidos. Use os mesmos nomes de coluna da planilha.'; ev.target.value = ''; return; }
+  if (aba !== 'Colheitas' && !ehAdmin()) { st.textContent = 'Só o administrador pode importar lotes.'; ev.target.value = ''; return; }
   let n = 0;
   for (const l of linhas.slice(1)) {
     const r = {}; ESQUEMA[aba].forEach((c) => { r[c] = (l[cab.indexOf(c)] ?? '').trim(); });
@@ -373,6 +377,7 @@ async function sincronizar(avisar) {
         : `resposta inesperada do script (HTTP ${resp.status}). Confira se a URL termina em /exec`);
     }
     if (!j.ok) throw new Error(j.erro || 'erro no servidor');
+    E.papel = j.papel || 'admin'; // script antigo, sem perfis: tudo liberado
     // Planilha é a referência; mantém só o que foi criado/alterado durante o envio.
     for (const aba of Object.keys(ESQUEMA)) {
       const novos = E[aba].filter((r) => r._pend && enviados[aba].get(chave(aba, r)) !== JSON.stringify(r));
@@ -409,7 +414,7 @@ setInterval(() => { if (pendentes()) sincronizar(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
 
 /* ---------- inicialização ---------- */
-const VERSAO = '1.1.2';
+const VERSAO = '1.2.0';
 function renderTudo(semForm) {
   const ativa = $('.tela.ativa').id;
   if (ativa === 'tela-colheita') renderColheita();

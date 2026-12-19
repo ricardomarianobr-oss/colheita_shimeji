@@ -55,7 +55,8 @@
 
     <!-- LOTES -->
     <section id="tela-lotes" class="tela">
-      <form id="form-lote" class="cartao" autocomplete="off">
+      <p id="aviso-lotes" class="cartao dica oculto">O cadastro e a edição de lotes ficam com o administrador (Ricardo). Aqui você vê os lotes cadastrados.</p>
+      <form id="form-lote" class="cartao oculto" autocomplete="off">
         <h2 id="titulo-form-lote">Cadastrar lote</h2>
         <label>Código do lote
           <input id="l-codigo" type="text" required maxlength="40" placeholder="ex.: M006B">
@@ -105,7 +106,7 @@
         <label>Endereço do script (termina em /exec)
           <input id="a-url" type="url" placeholder="https://script.google.com/macros/s/.../exec">
         </label>
-        <label>Chave
+        <label>Senha (a do administrador libera o cadastro de lotes)
           <input id="a-chave" type="password">
         </label>
         <label>Peso de cada saco de composto (kg)

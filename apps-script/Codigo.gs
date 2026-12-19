@@ -4,7 +4,9 @@
  * Como instalar (uma vez só, pelo computador):
  *  1. Abra a planilha > Extensões > Apps Script.
  *  2. Apague o conteúdo do arquivo Código.gs e cole este arquivo inteiro.
- *  3. Troque o valor de CHAVE abaixo por uma senha sua (a mesma que vai no app).
+ *  3. Troque as duas senhas abaixo:
+ *       CHAVE_ADMIN = senha do Ricardo (cadastra e edita lotes)
+ *       CHAVE       = senha da Tomoko e do caseiro (só colheitas e resumo)
  *  4. Implantar > Nova implantação > tipo "App da Web".
  *       Executar como: Eu  |  Quem pode acessar: Qualquer pessoa
  *  5. Autorize, copie a URL que termina em /exec e cole no app (aba Ajustes).
@@ -12,7 +14,9 @@
  * Não renomeie os cabeçalhos das abas: o app depende deles.
  */
 
-var CHAVE = 'troque-esta-senha';
+var CHAVE_ADMIN = 'troque-senha-admin';
+var CHAVE = 'troque-senha-equipe';
+var ABAS_ADMIN = ['Lotes', 'Shiitake']; // só a senha de administrador grava nessas abas
 
 var ESQUEMA = {
   Lotes:     ['codigo_lote', 'data_aquisicao', 'fornecedor', 'tipo', 'quantidade', 'unidade', 'observacoes'],
@@ -39,7 +43,8 @@ function doPost(e) {
 }
 
 function processar_(req) {
-  if (!req || req.chave !== CHAVE) return { ok: false, erro: 'Chave incorreta' };
+  var papel = !req ? null : req.chave === CHAVE_ADMIN ? 'admin' : req.chave === CHAVE ? 'equipe' : null;
+  if (!papel) return { ok: false, erro: 'Chave incorreta' };
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
@@ -48,12 +53,13 @@ function processar_(req) {
     Object.keys(ESQUEMA).forEach(function (aba) {
       var sh = garantirAba_(ss, aba);
       var novos = (req.dados && req.dados[aba]) || [];
+      if (papel !== 'admin' && ABAS_ADMIN.indexOf(aba) >= 0) novos = [];
       gravados[aba] = novos.length ? gravar_(sh, aba, novos) : 0;
     });
     var dados = {};
     Object.keys(ESQUEMA).forEach(function (aba) { dados[aba] = ler_(ss.getSheetByName(aba)); });
     dados.Listas = lerListas_(ss);
-    return { ok: true, gravados: gravados, dados: dados, servidor_em: new Date().toISOString() };
+    return { ok: true, papel: papel, gravados: gravados, dados: dados, servidor_em: new Date().toISOString() };
   } finally {
     lock.releaseLock();
   }
