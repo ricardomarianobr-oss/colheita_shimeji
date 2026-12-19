@@ -25,7 +25,9 @@ var ESQUEMA = {
 };
 
 // Colunas guardadas como texto puro (evita o Sheets converter datas/horas).
-var TEXTO = ['codigo_lote', 'data_aquisicao', 'data_choque_termico', 'data', 'hora', 'id', 'tipo', 'fornecedor', 'unidade', 'pesado_por', 'observacoes'];
+var TEXTO = ['codigo_lote', 'hora', 'id', 'tipo', 'fornecedor', 'unidade', 'pesado_por', 'observacoes'];
+// Colunas de data ficam como data de verdade (as fórmulas do Painel e da Conversao dependem disso).
+var DATAS = ['data_aquisicao', 'data_choque_termico', 'data'];
 
 function chaveDe(aba, reg) {
   if (aba !== 'Colheitas') return String(reg.codigo_lote) + '|' + String(reg.tipo);
@@ -59,6 +61,7 @@ function processar_(req) {
     var dados = {};
     Object.keys(ESQUEMA).forEach(function (aba) { dados[aba] = ler_(ss.getSheetByName(aba)); });
     dados.Listas = lerListas_(ss);
+    dados.Lousa = lerLousa_(ss);
     return { ok: true, papel: papel, gravados: gravados, dados: dados, servidor_em: new Date().toISOString() };
   } finally {
     lock.releaseLock();
@@ -85,6 +88,7 @@ function garantirAba_(ss, aba) {
   if (sh.getMaxRows() < 2) sh.insertRowsAfter(1, 999);
   atuais.forEach(function (c, i) {
     if (TEXTO.indexOf(c) >= 0) sh.getRange(2, i + 1, sh.getMaxRows() - 1, 1).setNumberFormat('@');
+    if (DATAS.indexOf(c) >= 0) sh.getRange(2, i + 1, sh.getMaxRows() - 1, 1).setNumberFormat('dd/mm/yyyy');
   });
   return sh;
 }
@@ -107,7 +111,11 @@ function gravar_(sh, aba, registros) {
   }
   var anexar = [];
   registros.forEach(function (r) {
-    var linha = cab.map(function (c) { return r[c] === undefined || r[c] === null ? '' : r[c]; });
+    var linha = cab.map(function (c) {
+      var v = r[c] === undefined || r[c] === null ? '' : r[c];
+      if (DATAS.indexOf(c) >= 0) v = paraData_(v);
+      return v;
+    });
     var k = chaveDe(aba, r);
     if (existentes[k]) {
       sh.getRange(existentes[k], 1, 1, cab.length).setValues([linha]);
@@ -150,7 +158,27 @@ function lerListas_(ss) {
     if (!c) return;
     out[c] = vals.slice(1).map(function (l) { return String(l[j]).trim(); }).filter(String);
   });
+  // Linhas completas (mantém o alinhamento tipo x dias_ate_colheita x dias_producao).
+  out._linhas = vals.slice(1).filter(function (l) { return String(l[0]).trim(); }).map(function (l) {
+    var o = {};
+    cab.forEach(function (c, j) { if (c) o[c] = String(l[j]).trim(); });
+    return o;
+  });
   return out;
+}
+
+// "2026-12-19" -> Date ao meio-dia (evita troca de dia por fuso). Outros valores passam direto.
+function paraData_(v) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v));
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12) : v;
+}
+
+// Histórico da lousa (só leitura): data, tipo, peso_g.
+function lerLousa_(ss) {
+  var sh = ss.getSheetByName('Lousa');
+  if (!sh) return [];
+  return ler_(sh).map(function (r) { return { data: r.data, tipo: r.tipo, peso_g: r.peso_g }; })
+    .filter(function (r) { return r.data && r.tipo; });
 }
 
 function responder_(obj) {

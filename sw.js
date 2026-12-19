@@ -1,5 +1,5 @@
 // Service worker: guarda o app no celular para abrir sem internet.
-const CACHE = 'colheita-v1.2.1';
+const CACHE = 'colheita-v1.3.0';
 const ARQUIVOS = ['./', 'index.html', 'app.js', 'style.css', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-512-maskable.png'];
 

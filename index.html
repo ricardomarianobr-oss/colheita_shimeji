@@ -88,15 +88,18 @@
 
     <!-- RESUMO -->
     <section id="tela-resumo" class="tela">
+      <div class="kpis" id="painel-kpis"></div>
       <div class="cartao">
-        <h2>Conversão por lote</h2>
-        <p class="dica">Conversão = peso colhido ÷ peso do composto. Meta mínima: <b id="meta-txt">20%</b>.</p>
-        <div id="resumo-lotes"></div>
+        <h2>Colheita por semana (kg)</h2>
+        <div id="painel-legenda" class="legenda"></div>
+        <div id="painel-semanas"></div>
       </div>
       <div class="cartao">
-        <h2>Colheita por dia (últimos 14 dias)</h2>
-        <div id="resumo-dias"></div>
+        <h2>Conversão por lote (com estimativa)</h2>
+        <p class="dica">(Colhido no lote + estimativa da lousa) ÷ composto. Linha vermelha = meta de <b id="meta-txt">20%</b>.</p>
+        <div id="painel-conversao"></div>
       </div>
+      <p class="dica" id="painel-rodape"></p>
     </section>
 
     <!-- AJUSTES -->

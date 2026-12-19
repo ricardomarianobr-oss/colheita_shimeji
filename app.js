@@ -239,44 +239,91 @@ function renderLotes() {
 }
 $('#lista-lotes').addEventListener('click', (ev) => { if (ev.target.dataset.editar) editarLote(ev.target.dataset.editar); });
 
-/* ---------- tela resumo ---------- */
-function barra(conv) {
-  const w = Math.min(100, (conv / (META * 1.5)) * 100);
-  const metaPos = (META / (META * 1.5)) * 100;
-  return `<div class="barra"><div class="barra-cheia ${conv >= META ? 'ok' : ''}" style="width:${w}%"></div><div class="barra-meta" style="left:${metaPos}%"></div></div>`;
+/* ---------- tela resumo (mesmas regras da aba Painel da planilha) ---------- */
+const TIPOS_PAINEL = [['Shimeji branco', '#D9D9D9'], ['Shimeji Cinza', '#666666'], ['Shimeji Salmão', '#F4998C'], ['Shiitake', '#8C6133']];
+const DIA = 86400000;
+const paraDia = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
+const diaTxt = (t) => new Date(t).toISOString().slice(0, 10);
+const mesmoTipo = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+function segundaDe(t) { const d = new Date(t).getUTCDay(); return t - ((d + 6) % 7) * DIA; }
+function cicloTipo(tipo) {
+  const l = (E.listas._linhas || []).find((x) => mesmoTipo(x.tipos, tipo));
+  const padrao = /salm/i.test(tipo) ? 15 : /shiitake/i.test(tipo) ? null : 16;
+  const dac = l && l.dias_ate_colheita !== '' ? num(l.dias_ate_colheita) : padrao;
+  const dp = l && l.dias_producao !== '' ? num(l.dias_producao) : (padrao == null ? null : 70);
+  return dac == null || dp == null || (!dac && !dp) ? null : { dac, dp };
 }
+function pesagens() {
+  return [...(E.Lousa || []), ...E.Colheitas].map((r) => ({ t: paraDia(r.data), tipo: r.tipo, kg: num(r.peso_g) / 1000, cod: r.codigo_lote }))
+    .filter((r) => r.t != null);
+}
+function calcularPainel() {
+  const hoje = paraDia(agora().data);
+  const lotes = todosLotes().filter((l) => l.codigo_lote && l.observacoes !== REMOVIDO).map((l) => {
+    const aq = paraDia(l.data_aquisicao), c = cicloTipo(l.tipo);
+    const ini = aq != null && c ? aq + c.dac * DIA : null;
+    return { l, cod: l.codigo_lote, tipo: l.tipo, qtd: num(l.quantidade), comp: compostoKg(l), ini, fim: ini != null ? ini + c.dp * DIA : null, real: 0, est: 0 };
+  });
+  for (const c of E.Colheitas) { const x = lotes.find((y) => y.cod === c.codigo_lote); if (x) x.real += num(c.peso_g) / 1000; }
+  // estimativa: cada pesagem da lousa vai para os lotes do tipo que produziam no dia, proporcional à quantidade
+  for (const r of (E.Lousa || [])) {
+    const t = paraDia(r.data); if (t == null) continue;
+    const ativos = lotes.filter((x) => mesmoTipo(x.tipo, r.tipo) && x.ini != null && t >= x.ini && t < x.fim && x.qtd > 0);
+    const soma = ativos.reduce((s, x) => s + x.qtd, 0);
+    ativos.forEach((x) => { x.est += (num(r.peso_g) / 1000) * x.qtd / soma; });
+  }
+  lotes.forEach((x) => {
+    x.conv = x.comp > 0 ? (x.real + x.est) / x.comp : null;
+    x.status = /^M999/i.test(x.cod) ? 'sacos antigos' : !(x.comp > 0) ? 'sem composto' : x.conv >= META ? 'atingiu a meta' : 'abaixo da meta';
+    x.descarte = x.fim;
+  });
+  const ps = pesagens();
+  const shimejiKg = ps.filter((p) => !mesmoTipo(p.tipo, SHIITAKE)).reduce((s, p) => s + p.kg, 0);
+  const shiitakeKg = ps.filter((p) => mesmoTipo(p.tipo, SHIITAKE)).reduce((s, p) => s + p.kg, 0);
+  const validos = lotes.filter((x) => x.status !== 'sacos antigos' && x.status !== 'sem composto');
+  const acima = validos.filter((x) => x.status === 'atingiu a meta').length;
+  const futuros = lotes.map((x) => x.descarte).filter((d) => d != null && d >= hoje);
+  const proxDesc = futuros.length ? Math.min(...futuros) : null;
+  const ultima = ps.length ? Math.max(...ps.map((p) => p.t)) : null;
+  // semanas (começam na segunda), da primeira pesagem até a última, só as que têm pesagem
+  const semanas = new Map();
+  for (const p of ps) {
+    const k = segundaDe(p.t);
+    if (!semanas.has(k)) semanas.set(k, Object.fromEntries(TIPOS_PAINEL.map(([t]) => [t, 0])));
+    const tipo = TIPOS_PAINEL.find(([t]) => mesmoTipo(t, p.tipo));
+    if (tipo) semanas.get(k)[tipo[0]] += p.kg;
+  }
+  return { lotes, shimejiKg, shiitakeKg, acima, total: validos.length, proxDesc, ultima,
+    semanas: [...semanas.entries()].sort((a, b) => a[0] - b[0]) };
+}
+const fmtDia = (t) => t == null ? '—' : fmtData(diaTxt(t));
+const kg1 = (v) => v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 function renderResumo() {
+  const P = calcularPainel();
   $('#meta-txt').textContent = fmtPct(META).replace(',0', '');
-  const lotes = lotesAgrupados();
-  $('#resumo-lotes').innerHTML = lotes.length ? lotes.map((g) => {
-    const tipos = g.tipos.filter((t) => t.observacoes !== REMOVIDO);
-    let totC = 0, totG = 0;
-    const linhas = tipos.map((t) => {
-      const comp = compostoKg(t), col = colhidoG(g.codigo, t.tipo) / 1000;
-      totC += comp; totG += col;
-      const conv = comp ? col / comp : 0;
-      const falta = Math.max(0, comp * META - col);
-      return `<tr><td>${esc(t.tipo)}</td><td>${fmtKg(comp)}</td><td>${fmtKg(col)}</td>
-        <td class="${conv >= META ? 'ok' : 'ruim'}"><b>${comp ? fmtPct(conv) : '—'}</b>${comp ? barra(conv) : ''}
-        <small>${!comp ? 'sem quantidade de composto' : falta > 0 ? 'faltam ' + fmtKg(falta) : 'meta atingida'}</small></td></tr>`;
-    }).join('');
-    const convT = totC ? totG / totC : 0;
-    return `<div class="lote"><div class="lote-cab"><b>${esc(g.codigo)}</b><span>${fmtData(g.data)} · ${esc(g.fornecedor)}</span></div>
-      <table class="tabela"><thead><tr><th>Tipo</th><th>Composto</th><th>Colhido</th><th>Conversão</th></tr></thead><tbody>${linhas}
-      ${tipos.length > 1 ? `<tr class="total"><td>Total</td><td>${fmtKg(totC)}</td><td>${fmtKg(totG)}</td><td class="${convT >= META ? 'ok' : 'ruim'}"><b>${totC ? fmtPct(convT) : '—'}</b></td></tr>` : ''}
-      </tbody></table></div>`;
-  }).join('') : '<p class="vazio">Nenhum lote cadastrado.</p>';
-
-  const dias = [];
-  for (let i = 0; i < 14; i++) { const d = new Date(); d.setDate(d.getDate() - i); dias.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`); }
-  const tipos = [...new Set(E.Colheitas.map((c) => c.tipo))].sort();
-  const linhas = dias.map((d) => {
-    const doDia = E.Colheitas.filter((c) => c.data === d);
-    if (!doDia.length) return '';
-    const cel = tipos.map((t) => { const g = doDia.filter((c) => c.tipo === t).reduce((s, c) => s + num(c.peso_g), 0); return `<td>${g ? fmtKg(g / 1000) : ''}</td>`; }).join('');
-    return `<tr><td>${fmtData(d).slice(0, 5)}</td>${cel}<td><b>${fmtKg(doDia.reduce((s, c) => s + num(c.peso_g), 0) / 1000)}</b></td></tr>`;
-  }).join('');
-  $('#resumo-dias').innerHTML = linhas ? `<table class="tabela"><thead><tr><th>Dia</th>${tipos.map((t) => `<th>${esc(t.replace('Shimeji ', ''))}</th>`).join('')}<th>Total</th></tr></thead><tbody>${linhas}</tbody></table>` : '<p class="vazio">Sem colheitas nos últimos 14 dias.</p>';
+  $('#painel-kpis').innerHTML = `
+    <div class="kpi"><small>Shimeji colhido</small><b>${kg1(P.shimejiKg)}</b> kg</div>
+    <div class="kpi"><small>Shiitake colhido</small><b>${kg1(P.shiitakeKg)}</b> kg</div>
+    <div class="kpi"><small>Lotes acima da meta</small><b>${P.acima} de ${P.total}</b></div>
+    <div class="kpi"><small>Próximo descarte</small><b>${fmtDia(P.proxDesc)}</b></div>
+    <div class="kpi largo"><small>Última pesagem</small><b>${fmtDia(P.ultima)}</b></div>`;
+  $('#painel-legenda').innerHTML = TIPOS_PAINEL.map(([t, c]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('');
+  const maxSem = Math.max(1, ...P.semanas.map(([, v]) => Object.values(v).reduce((s, x) => s + x, 0)));
+  $('#painel-semanas').innerHTML = P.semanas.length ? P.semanas.map(([k, v]) => {
+    const tot = Object.values(v).reduce((s, x) => s + x, 0);
+    return `<div class="sem"><span>${fmtDia(k).slice(0, 5)}</span><div class="sem-barra" style="width:${(tot / maxSem) * 100}%">${
+      TIPOS_PAINEL.map(([t, c]) => v[t] ? `<span style="width:${(v[t] / tot) * 100}%;background:${c}" title="${esc(t)}: ${kg1(v[t])} kg"></span>` : '').join('')
+    }</div><span class="tot">${kg1(tot)}</span></div>`;
+  }).join('') + `<details><summary>Ver números por tipo</summary><table class="tabela"><thead><tr><th>Semana</th>${TIPOS_PAINEL.map(([t]) => `<th>${esc(t.replace('Shimeji ', ''))}</th>`).join('')}<th>Total</th></tr></thead><tbody>${
+      P.semanas.map(([k, v]) => `<tr><td>${fmtDia(k).slice(0, 5)}</td>${TIPOS_PAINEL.map(([t]) => `<td>${kg1(v[t])}</td>`).join('')}<td><b>${kg1(Object.values(v).reduce((s, x) => s + x, 0))}</b></td></tr>`).join('')
+    }</tbody></table></details>` : '<p class="vazio">Sem pesagens ainda.</p>';
+  const conv = P.lotes.filter((x) => x.comp > 0);
+  const escala = Math.max(META * 1.5, ...conv.map((x) => x.conv || 0));
+  $('#painel-conversao').innerHTML = conv.length ? conv.map((x) => `
+    <div class="conv ${x.conv >= META ? 'ok' : ''}"><span><b>${esc(x.cod)}</b></span>
+      <div class="conv-barra"><span style="width:${Math.min(100, (x.conv / escala) * 100)}%"></span><i class="meta" style="left:${(META / escala) * 100}%"></i></div>
+      <span class="pct">${fmtPct(x.conv)}</span></div>`).join('') : '<p class="vazio">Nenhum lote com composto.</p>';
+  $('#painel-rodape').textContent = `Calculado no celular com os dados da última sincronização${E.ultimaSync ? ' (' + new Date(E.ultimaSync).toLocaleString('pt-BR') + ')' : ''}. Histórico até 13/12 vem da lousa.`;
 }
 
 /* ---------- ajustes ---------- */
@@ -393,7 +440,9 @@ async function sincronizar(avisar) {
     if (j.dados.Listas) {
       E.listas = {};
       ['tipos', 'pessoas'].forEach((n) => { if (j.dados.Listas[n] && j.dados.Listas[n].length) E.listas[n] = j.dados.Listas[n]; });
+      E.listas._linhas = j.dados.Listas._linhas || [];
     }
+    if (Array.isArray(j.dados.Lousa)) E.Lousa = j.dados.Lousa;
     E.ultimaSync = new Date().toISOString(); E.ultimoErro = '';
     salvar(); atualizarSync();
     if (avisar) toast('Sincronizado com a planilha ✓');
@@ -414,7 +463,7 @@ setInterval(() => { if (pendentes()) sincronizar(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
 
 /* ---------- inicialização ---------- */
-const VERSAO = '1.2.1';
+const VERSAO = '1.3.0';
 function renderTudo(semForm) {
   const ativa = $('.tela.ativa').id;
   if (ativa === 'tela-colheita') renderColheita();
