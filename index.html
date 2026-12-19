@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#3b5d3a">
+  <title>Colheita Shimeji</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topo">
+    <h1>Colheita Shimeji</h1>
+    <button id="btn-sync" class="sync" type="button" title="Sincronizar">
+      <span id="sync-icone">●</span> <span id="sync-texto">…</span>
+    </button>
+  </header>
+
+  <main>
+    <!-- COLHEITA -->
+    <section id="tela-colheita" class="tela ativa">
+      <form id="form-colheita" class="cartao" autocomplete="off">
+        <h2>Registrar colheita</h2>
+        <label>Lote
+          <select id="c-lote" required></select>
+        </label>
+        <label>Tipo
+          <select id="c-tipo" required></select>
+        </label>
+        <label>Peso colhido (gramas)
+          <input id="c-peso" type="number" inputmode="decimal" min="1" step="any" required placeholder="ex.: 350" class="grande">
+        </label>
+        <label>Quem pesou
+          <select id="c-pessoa" required></select>
+        </label>
+        <details>
+          <summary>Data, hora e observação</summary>
+          <div class="linha">
+            <label>Data <input id="c-data" type="date"></label>
+            <label>Hora <input id="c-hora" type="time"></label>
+          </div>
+          <label>Observação <input id="c-obs" type="text" maxlength="200"></label>
+          <p class="dica">Em branco = agora.</p>
+        </details>
+        <button type="submit" class="primario">Salvar colheita</button>
+      </form>
+
+      <div class="cartao">
+        <h2>Hoje <span id="hoje-total" class="destaque"></span></h2>
+        <ul id="lista-hoje" class="lista"></ul>
+      </div>
+    </section>
+
+    <!-- LOTES -->
+    <section id="tela-lotes" class="tela">
+      <form id="form-lote" class="cartao" autocomplete="off">
+        <h2 id="titulo-form-lote">Cadastrar lote de composto</h2>
+        <label>Código do lote
+          <input id="l-codigo" type="text" required maxlength="40" placeholder="ex.: L2026-12-18">
+        </label>
+        <div class="linha">
+          <label>Data de aquisição <input id="l-data" type="date" required></label>
+          <label>Fornecedor <input id="l-fornecedor" type="text" required maxlength="80" list="fornecedores"></label>
+        </div>
+        <datalist id="fornecedores"></datalist>
+        <label>Observação <input id="l-obs" type="text" maxlength="200"></label>
+
+        <div id="l-tipos"></div>
+        <button type="button" id="btn-add-tipo" class="secundario">+ Adicionar tipo de Shimeji</button>
+        <p class="dica">Para cada tipo, informe quantos sacos vieram. Composto = nº de sacos × peso do saco (Ajustes, padrão 8 kg). É a base da conversão (meta: 20%).</p>
+        <div class="linha">
+          <button type="submit" class="primario">Salvar lote</button>
+          <button type="button" id="btn-cancelar-lote" class="secundario oculto">Cancelar</button>
+        </div>
+      </form>
+
+      <div class="cartao">
+        <h2>Lotes cadastrados</h2>
+        <div id="lista-lotes"></div>
+      </div>
+    </section>
+
+    <!-- RESUMO -->
+    <section id="tela-resumo" class="tela">
+      <div class="cartao">
+        <h2>Conversão por lote</h2>
+        <p class="dica">Conversão = peso colhido ÷ peso do composto. Meta mínima: <b id="meta-txt">20%</b>.</p>
+        <div id="resumo-lotes"></div>
+      </div>
+      <div class="cartao">
+        <h2>Colheita por dia (últimos 14 dias)</h2>
+        <div id="resumo-dias"></div>
+      </div>
+    </section>
+
+    <!-- AJUSTES -->
+    <section id="tela-ajustes" class="tela">
+      <form id="form-ajustes" class="cartao" autocomplete="off">
+        <h2>Sincronização com a planilha</h2>
+        <label>Endereço do script (termina em /exec)
+          <input id="a-url" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+        </label>
+        <label>Chave
+          <input id="a-chave" type="password">
+        </label>
+        <label>Peso de cada saco de composto (kg)
+          <input id="a-peso-saco" type="number" inputmode="decimal" step="any" min="0.1" value="8">
+        </label>
+        <label>Quem usa este celular
+          <select id="a-pessoa"></select>
+        </label>
+        <button type="submit" class="primario">Salvar e sincronizar</button>
+        <p id="a-status" class="dica"></p>
+      </form>
+
+      <div class="cartao">
+        <h2>Exportar CSV</h2>
+        <div class="botoes">
+          <button type="button" class="secundario" data-exportar="Colheitas">Colheitas</button>
+          <button type="button" class="secundario" data-exportar="Lotes">Lotes</button>
+        </div>
+        <h2>Importar CSV</h2>
+        <p class="dica">Aceita arquivos com os mesmos cabeçalhos da planilha (Colheitas ou Lotes). Registros com o mesmo id são atualizados, não duplicados.</p>
+        <input id="a-importar" type="file" accept=".csv,text/csv">
+        <p id="a-importar-status" class="dica"></p>
+      </div>
+
+      <div class="cartao">
+        <h2>Este celular</h2>
+        <p id="a-info" class="dica"></p>
+        <button type="button" id="btn-reset" class="perigo">Apagar dados deste celular</button>
+        <p class="dica">Use só se tudo já estiver sincronizado. Os dados da planilha voltam na próxima sincronização.</p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="abas">
+    <button type="button" data-tela="colheita" class="ativa">⚖️<span>Colheita</span></button>
+    <button type="button" data-tela="lotes">📦<span>Lotes</span></button>
+    <button type="button" data-tela="resumo">📊<span>Resumo</span></button>
+    <button type="button" data-tela="ajustes">⚙️<span>Ajustes</span></button>
+  </nav>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <template id="tpl-tipo">
+    <fieldset class="bloco-tipo">
+      <legend>Tipo</legend>
+      <div class="linha">
+        <label>Tipo de Shimeji <select class="t-tipo" required></select></label>
+        <label>Nº de sacos <input class="t-qtd" type="number" inputmode="numeric" min="1" max="500" required></label>
+      </div>
+      <p class="t-total dica"></p>
+      <button type="button" class="t-remover link">remover este tipo</button>
+    </fieldset>
+  </template>
+
+  <script src="app.js"></script>
+</body>
+</html>

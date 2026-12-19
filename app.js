@@ -1,0 +1,397 @@
+'use strict';
+/* Colheita Shimeji — PWA offline com sincronização via Google Apps Script. */
+
+const META = 0.20;
+const CHAVE_LS = 'shimeji_v1';
+const ESQUEMA = {
+  Lotes:     ['codigo_lote', 'data_aquisicao', 'fornecedor', 'tipo', 'quantidade', 'unidade', 'observacoes'],
+  Colheitas: ['id', 'data', 'hora', 'codigo_lote', 'tipo', 'peso_g', 'pesado_por', 'observacoes'],
+};
+const LISTAS_PADRAO = {
+  tipos: ['Shimeji branco', 'Shimeji preto', 'Shimeji salmão'],
+  pessoas: ['Ricardo', 'Tomoko', 'Caseiro'],
+};
+const REMOVIDO = 'removido';
+
+/* ---------- estado ---------- */
+function estadoVazio() {
+  return { Lotes: [], Colheitas: [], listas: {}, cfg: { url: '', chave: '', pessoa: '', pesoSaco: 8 }, ultimaSync: null, dispositivo: Math.random().toString(36).slice(2, 6) };
+}
+let E = carregar();
+function carregar() {
+  try {
+    const s = JSON.parse(localStorage.getItem(CHAVE_LS));
+    if (s && s.Colheitas) return Object.assign(estadoVazio(), s);
+  } catch (e) { /* ignora */ }
+  return estadoVazio();
+}
+function salvar() { localStorage.setItem(CHAVE_LS, JSON.stringify(E)); }
+
+const chave = (aba, r) => aba === 'Lotes' ? `${r.codigo_lote}|${r.tipo}` : String(r.id);
+const listas = (n) => (E.listas[n] && E.listas[n].length ? E.listas[n] : LISTAS_PADRAO[n]);
+const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : 0; };
+const pad = (n) => String(n).padStart(2, '0');
+function agora() { const d = new Date(); return { data: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, hora: `${pad(d.getHours())}:${pad(d.getMinutes())}` }; }
+function novoId(p) { const d = new Date(); return `${p}-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}-${E.dispositivo}${Math.random().toString(36).slice(2, 5)}`; }
+const fmtKg = (kg) => kg.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kg';
+const fmtG = (g) => g.toLocaleString('pt-BR', { maximumFractionDigits: 0 }) + ' g';
+const fmtPct = (x) => (x * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+const fmtData = (s) => s ? s.split('-').reverse().join('/') : '';
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+function gravar(aba, reg) {
+  reg._pend = true;
+  const k = chave(aba, reg);
+  const i = E[aba].findIndex((r) => chave(aba, r) === k);
+  if (i >= 0) E[aba][i] = reg; else E[aba].push(reg);
+}
+const pesoSaco = () => num(E.cfg.pesoSaco) || 8;
+const pendentes = () => ['Lotes', 'Colheitas'].reduce((s, a) => s + E[a].filter((r) => r._pend).length, 0);
+
+function toast(msg, erro) {
+  const t = $('#toast');
+  t.textContent = msg; t.className = 'toast visivel' + (erro ? ' erro' : '');
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.className = 'toast'), 2800);
+}
+
+/* ---------- navegação ---------- */
+$$('.abas button').forEach((b) => b.addEventListener('click', () => irPara(b.dataset.tela)));
+function irPara(tela) {
+  $$('.abas button').forEach((b) => b.classList.toggle('ativa', b.dataset.tela === tela));
+  $$('.tela').forEach((s) => s.classList.toggle('ativa', s.id === 'tela-' + tela));
+  renderTudo();
+  window.scrollTo(0, 0);
+}
+
+/* ---------- lotes: consultas ---------- */
+function lotesAgrupados() {
+  const m = new Map();
+  for (const l of E.Lotes) {
+    if (!m.has(l.codigo_lote)) m.set(l.codigo_lote, { codigo: l.codigo_lote, data: l.data_aquisicao, fornecedor: l.fornecedor, obs: l.observacoes, tipos: [] });
+    m.get(l.codigo_lote).tipos.push(l);
+  }
+  return [...m.values()].sort((a, b) => String(b.data).localeCompare(String(a.data)) || String(b.codigo).localeCompare(String(a.codigo)));
+}
+function compostoKg(l) {
+  return String(l.unidade).toLowerCase() === 'kg' ? num(l.quantidade) : num(l.quantidade) * pesoSaco();
+}
+const colhidoG = (cod, tipo) => E.Colheitas.filter((c) => c.codigo_lote === cod && (!tipo || c.tipo === tipo)).reduce((s, c) => s + num(c.peso_g), 0);
+
+/* ---------- tela colheita ---------- */
+function preencherSelect(sel, opcoes, atual, vazio) {
+  sel.innerHTML = (vazio ? `<option value="">${esc(vazio)}</option>` : '') + opcoes.map((o) => {
+    const [v, t] = Array.isArray(o) ? o : [o, o];
+    return `<option value="${esc(v)}">${esc(t)}</option>`;
+  }).join('');
+  if (atual && opcoes.some((o) => (Array.isArray(o) ? o[0] : o) === atual)) sel.value = atual;
+}
+function renderColheita() {
+  const lotes = lotesAgrupados();
+  const selL = $('#c-lote');
+  const atual = selL.value || localStorage.getItem('ultimoLote') || '';
+  preencherSelect(selL, lotes.map((l) => [l.codigo, `${l.codigo} (${fmtData(l.data)})`]), atual, lotes.length ? null : 'Cadastre um lote primeiro');
+  renderTiposColheita();
+  preencherSelect($('#c-pessoa'), listas('pessoas'), $('#c-pessoa').value || E.cfg.pessoa);
+
+  const hoje = agora().data;
+  const doDia = E.Colheitas.filter((c) => c.data === hoje).sort((a, b) => String(b.hora).localeCompare(String(a.hora)));
+  const total = doDia.reduce((s, c) => s + num(c.peso_g), 0);
+  $('#hoje-total').textContent = doDia.length ? fmtKg(total / 1000) : '';
+  $('#lista-hoje').innerHTML = doDia.length ? doDia.map((c) => `
+    <li>
+      <span><b>${esc(c.hora)}</b> · ${esc(c.codigo_lote)} · ${esc(c.tipo)}<br><small>${esc(c.pesado_por)}${c.observacoes ? ' · ' + esc(c.observacoes) : ''}</small></span>
+      <span class="dir"><b>${fmtG(num(c.peso_g))}</b>${c._pend ? `<br><button class="link" data-apagar="${esc(c.id)}">apagar</button>` : '<br><small class="ok">✓ na planilha</small>'}</span>
+    </li>`).join('') : '<li class="vazio">Nenhuma colheita registrada hoje.</li>';
+}
+function renderTiposColheita() {
+  const cod = $('#c-lote').value;
+  const tipos = E.Lotes.filter((l) => l.codigo_lote === cod).map((l) => l.tipo);
+  preencherSelect($('#c-tipo'), tipos, $('#c-tipo').value || localStorage.getItem('ultimoTipo'));
+}
+$('#c-lote').addEventListener('change', renderTiposColheita);
+$('#lista-hoje').addEventListener('click', (ev) => {
+  const id = ev.target.dataset.apagar;
+  if (!id) return;
+  if (!confirm('Apagar esta colheita?')) return;
+  E.Colheitas = E.Colheitas.filter((c) => !(c.id === id && c._pend));
+  salvar(); renderColheita(); toast('Colheita apagada');
+});
+$('#form-colheita').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const peso = num($('#c-peso').value);
+  if (peso <= 0) return toast('Informe o peso em gramas', true);
+  if (peso > 50000 && !confirm(`${fmtG(peso)} é muito. O peso está mesmo em gramas?`)) return;
+  const a = agora();
+  const reg = {
+    id: novoId('C'), data: $('#c-data').value || a.data, hora: $('#c-hora').value || a.hora,
+    codigo_lote: $('#c-lote').value, tipo: $('#c-tipo').value, peso_g: peso,
+    pesado_por: $('#c-pessoa').value, observacoes: $('#c-obs').value.trim(),
+  };
+  if (!reg.codigo_lote || !reg.tipo) return toast('Escolha o lote e o tipo', true);
+  gravar('Colheitas', reg); salvar();
+  localStorage.setItem('ultimoLote', reg.codigo_lote); localStorage.setItem('ultimoTipo', reg.tipo);
+  $('#c-peso').value = ''; $('#c-obs').value = ''; $('#c-data').value = ''; $('#c-hora').value = '';
+  toast(`Salvo: ${fmtG(peso)} · ${reg.tipo}`);
+  renderColheita(); atualizarSync(); sincronizar();
+});
+
+/* ---------- tela lotes ---------- */
+let editando = null;
+function addBlocoTipo(tipo, qtdInicial) {
+  const f = $('#tpl-tipo').content.firstElementChild.cloneNode(true);
+  preencherSelect($('.t-tipo', f), listas('tipos'), tipo);
+  const qtd = $('.t-qtd', f);
+  const totalTipo = () => {
+    const tot = num(qtd.value) * pesoSaco();
+    $('.t-total', f).textContent = tot ? `Composto: ${fmtKg(tot)} · meta 20% = ${fmtKg(tot * META)} de cogumelo` : '';
+  };
+  qtd.addEventListener('input', totalTipo);
+  $('.t-remover', f).addEventListener('click', () => f.remove());
+  $('#l-tipos').append(f);
+  if (qtdInicial) { qtd.value = qtdInicial; totalTipo(); }
+}
+$('#btn-add-tipo').addEventListener('click', () => addBlocoTipo());
+$('#btn-cancelar-lote').addEventListener('click', limparFormLote);
+function limparFormLote() {
+  editando = null;
+  $('#form-lote').reset();
+  $('#l-codigo').readOnly = false;
+  $('#l-tipos').innerHTML = '';
+  $('#l-data').value = agora().data;
+  $('#titulo-form-lote').textContent = 'Cadastrar lote de composto';
+  $('#btn-cancelar-lote').classList.add('oculto');
+  addBlocoTipo();
+}
+function editarLote(cod) {
+  const g = lotesAgrupados().find((l) => l.codigo === cod);
+  if (!g) return;
+  editando = cod;
+  $('#l-codigo').value = g.codigo; $('#l-codigo').readOnly = true;
+  $('#l-data').value = g.data; $('#l-fornecedor').value = g.fornecedor; $('#l-obs').value = g.obs || '';
+  $('#l-tipos').innerHTML = '';
+  g.tipos.filter((t) => t.observacoes !== REMOVIDO).forEach((t) => addBlocoTipo(t.tipo, t.quantidade));
+  $('#titulo-form-lote').textContent = `Editar lote ${cod}`;
+  $('#btn-cancelar-lote').classList.remove('oculto');
+  window.scrollTo(0, 0);
+}
+$('#form-lote').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const cod = $('#l-codigo').value.trim();
+  if (!editando && E.Lotes.some((l) => l.codigo_lote === cod)) return toast('Já existe um lote com esse código', true);
+  const blocos = $$('.bloco-tipo');
+  if (!blocos.length) return toast('Adicione pelo menos um tipo', true);
+  const tipos = blocos.map((b) => $('.t-tipo', b).value);
+  if (new Set(tipos).size !== tipos.length) return toast('O mesmo tipo aparece duas vezes', true);
+  const base = { codigo_lote: cod, data_aquisicao: $('#l-data').value, fornecedor: $('#l-fornecedor').value.trim(), observacoes: $('#l-obs').value.trim() };
+  for (const b of blocos) {
+    const tipo = $('.t-tipo', b).value;
+    const qtd = parseInt($('.t-qtd', b).value, 10) || 0;
+    gravar('Lotes', { ...base, tipo, quantidade: qtd, unidade: 'sacos' });
+  }
+  if (editando) {
+    // tipos retirados na edição: zera a quantidade (a linha continua na planilha)
+    E.Lotes.filter((l) => l.codigo_lote === cod && !tipos.includes(l.tipo) && num(l.quantidade) > 0).forEach((l) => {
+      gravar('Lotes', { ...l, quantidade: 0, observacoes: REMOVIDO });
+    });
+  }
+  salvar();
+  toast(editando ? 'Lote atualizado' : 'Lote cadastrado');
+  localStorage.setItem('ultimoLote', cod);
+  limparFormLote(); renderLotes(); atualizarSync(); sincronizar();
+});
+function renderLotes() {
+  $('#fornecedores').innerHTML = [...new Set(E.Lotes.map((l) => l.fornecedor).filter(Boolean))].map((f) => `<option value="${esc(f)}">`).join('');
+  const lotes = lotesAgrupados();
+  $('#lista-lotes').innerHTML = lotes.length ? lotes.map((g) => `
+    <div class="lote">
+      <div class="lote-cab"><b>${esc(g.codigo)}</b><span>${fmtData(g.data)} · ${esc(g.fornecedor)}</span>
+        <button class="link" data-editar="${esc(g.codigo)}">editar</button></div>
+      ${g.tipos.filter((t) => t.observacoes !== REMOVIDO).map((t) =>
+        `<div class="lote-tipo">${esc(t.tipo)}: ${esc(t.quantidade)} ${esc(t.unidade)} · ${fmtKg(compostoKg(t))} de composto</div>`).join('')}
+      ${g.tipos.some((t) => t._pend) ? '<small class="pend">aguardando sincronizar</small>' : ''}
+    </div>`).join('') : '<p class="vazio">Nenhum lote cadastrado.</p>';
+}
+$('#lista-lotes').addEventListener('click', (ev) => { if (ev.target.dataset.editar) editarLote(ev.target.dataset.editar); });
+
+/* ---------- tela resumo ---------- */
+function barra(conv) {
+  const w = Math.min(100, (conv / (META * 1.5)) * 100);
+  const metaPos = (META / (META * 1.5)) * 100;
+  return `<div class="barra"><div class="barra-cheia ${conv >= META ? 'ok' : ''}" style="width:${w}%"></div><div class="barra-meta" style="left:${metaPos}%"></div></div>`;
+}
+function renderResumo() {
+  $('#meta-txt').textContent = fmtPct(META).replace(',0', '');
+  const lotes = lotesAgrupados();
+  $('#resumo-lotes').innerHTML = lotes.length ? lotes.map((g) => {
+    const tipos = g.tipos.filter((t) => t.observacoes !== REMOVIDO);
+    let totC = 0, totG = 0;
+    const linhas = tipos.map((t) => {
+      const comp = compostoKg(t), col = colhidoG(g.codigo, t.tipo) / 1000;
+      totC += comp; totG += col;
+      const conv = comp ? col / comp : 0;
+      const falta = Math.max(0, comp * META - col);
+      return `<tr><td>${esc(t.tipo)}</td><td>${fmtKg(comp)}</td><td>${fmtKg(col)}</td>
+        <td class="${conv >= META ? 'ok' : 'ruim'}"><b>${comp ? fmtPct(conv) : '—'}</b>${comp ? barra(conv) : ''}
+        <small>${falta > 0 ? 'faltam ' + fmtKg(falta) : 'meta atingida'}</small></td></tr>`;
+    }).join('');
+    const convT = totC ? totG / totC : 0;
+    return `<div class="lote"><div class="lote-cab"><b>${esc(g.codigo)}</b><span>${fmtData(g.data)} · ${esc(g.fornecedor)}</span></div>
+      <table class="tabela"><thead><tr><th>Tipo</th><th>Composto</th><th>Colhido</th><th>Conversão</th></tr></thead><tbody>${linhas}
+      ${tipos.length > 1 ? `<tr class="total"><td>Total</td><td>${fmtKg(totC)}</td><td>${fmtKg(totG)}</td><td class="${convT >= META ? 'ok' : 'ruim'}"><b>${totC ? fmtPct(convT) : '—'}</b></td></tr>` : ''}
+      </tbody></table></div>`;
+  }).join('') : '<p class="vazio">Nenhum lote cadastrado.</p>';
+
+  const dias = [];
+  for (let i = 0; i < 14; i++) { const d = new Date(); d.setDate(d.getDate() - i); dias.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`); }
+  const tipos = [...new Set(E.Colheitas.map((c) => c.tipo))].sort();
+  const linhas = dias.map((d) => {
+    const doDia = E.Colheitas.filter((c) => c.data === d);
+    if (!doDia.length) return '';
+    const cel = tipos.map((t) => { const g = doDia.filter((c) => c.tipo === t).reduce((s, c) => s + num(c.peso_g), 0); return `<td>${g ? fmtKg(g / 1000) : ''}</td>`; }).join('');
+    return `<tr><td>${fmtData(d).slice(0, 5)}</td>${cel}<td><b>${fmtKg(doDia.reduce((s, c) => s + num(c.peso_g), 0) / 1000)}</b></td></tr>`;
+  }).join('');
+  $('#resumo-dias').innerHTML = linhas ? `<table class="tabela"><thead><tr><th>Dia</th>${tipos.map((t) => `<th>${esc(t.replace('Shimeji ', ''))}</th>`).join('')}<th>Total</th></tr></thead><tbody>${linhas}</tbody></table>` : '<p class="vazio">Sem colheitas nos últimos 14 dias.</p>';
+}
+
+/* ---------- ajustes ---------- */
+function renderAjustes() {
+  $('#a-url').value = E.cfg.url; $('#a-chave').value = E.cfg.chave; $('#a-peso-saco').value = pesoSaco();
+  preencherSelect($('#a-pessoa'), listas('pessoas'), E.cfg.pessoa, 'Escolha…');
+  $('#a-status').textContent = E.ultimaSync ? `Última sincronização: ${new Date(E.ultimaSync).toLocaleString('pt-BR')}` : 'Ainda não sincronizou.';
+  $('#a-info').textContent = `${E.Lotes.length} linhas de lote, ${E.Colheitas.length} colheitas. ${pendentes()} aguardando envio. Versão ${VERSAO}.`;
+}
+$('#form-ajustes').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  E.cfg = { url: $('#a-url').value.trim(), chave: $('#a-chave').value, pessoa: $('#a-pessoa').value, pesoSaco: num($('#a-peso-saco').value) || 8 };
+  salvar(); toast('Ajustes salvos'); sincronizar(true);
+});
+$('#btn-reset').addEventListener('click', () => {
+  const p = pendentes();
+  if (!confirm(p ? `ATENÇÃO: ${p} registros ainda não foram para a planilha e serão perdidos. Apagar mesmo?` : 'Apagar os dados deste celular?')) return;
+  const cfg = E.cfg; E = estadoVazio(); E.cfg = cfg; salvar(); renderTudo(); sincronizar();
+});
+
+/* ---------- CSV ---------- */
+function paraCSV(aba) {
+  const cab = ESQUEMA[aba];
+  const q = (v) => { const s = String(v ?? ''); return /[",;\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  return '\ufeff' + [cab.join(','), ...E[aba].map((r) => cab.map((c) => q(r[c])).join(','))].join('\r\n');
+}
+$$('[data-exportar]').forEach((b) => b.addEventListener('click', () => {
+  const aba = b.dataset.exportar;
+  const blob = new Blob([paraCSV(aba)], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `${aba.toLowerCase()}_${agora().data}.csv`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}));
+function lerCSV(txt) {
+  txt = txt.replace(/^\ufeff/, '');
+  const prim = txt.split(/\r?\n/)[0];
+  const sep = (prim.match(/;/g) || []).length > (prim.match(/,/g) || []).length ? ';' : ',';
+  const linhas = []; let campo = '', linha = [], aspas = false;
+  for (let i = 0; i < txt.length; i++) {
+    const ch = txt[i];
+    if (aspas) { if (ch === '"') { if (txt[i + 1] === '"') { campo += '"'; i++; } else aspas = false; } else campo += ch; }
+    else if (ch === '"') aspas = true;
+    else if (ch === sep) { linha.push(campo); campo = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && txt[i + 1] === '\n') i++; linha.push(campo); linhas.push(linha); linha = []; campo = ''; }
+    else campo += ch;
+  }
+  if (campo || linha.length) { linha.push(campo); linhas.push(linha); }
+  return linhas.filter((l) => l.some((c) => c.trim() !== ''));
+}
+$('#a-importar').addEventListener('change', async (ev) => {
+  const f = ev.target.files[0];
+  if (!f) return;
+  const linhas = lerCSV(await f.text());
+  const cab = (linhas[0] || []).map((c) => c.trim());
+  const aba = Object.keys(ESQUEMA).find((a) => ESQUEMA[a].every((c) => cab.includes(c)));
+  const st = $('#a-importar-status');
+  if (!aba) { st.textContent = 'Cabeçalhos não reconhecidos. Use os mesmos nomes de coluna da planilha.'; ev.target.value = ''; return; }
+  let n = 0;
+  for (const l of linhas.slice(1)) {
+    const r = {}; ESQUEMA[aba].forEach((c) => { r[c] = (l[cab.indexOf(c)] ?? '').trim(); });
+    if (aba !== 'Lotes' && !r.id) continue;
+    if (aba === 'Lotes' && (!r.codigo_lote || !r.tipo)) continue;
+    ['peso_g', 'quantidade'].forEach((c) => { if (c in r && r[c] !== '') r[c] = num(r[c]); });
+    gravar(aba, r); n++;
+  }
+  salvar(); st.textContent = `${n} registros importados em ${aba}. Serão enviados à planilha na próxima sincronização.`;
+  ev.target.value = ''; renderTudo(); sincronizar();
+});
+
+/* ---------- sincronização ---------- */
+let sincronizando = false;
+function atualizarSync(estado) {
+  const p = pendentes();
+  const b = $('#btn-sync');
+  b.className = 'sync ' + (estado || (p ? 'pend' : (E.ultimaSync ? 'ok' : '')));
+  $('#sync-texto').textContent = estado === 'girando' ? 'enviando…' : estado === 'erro' ? (p ? `${p} pendente${p > 1 ? 's' : ''}` : 'sem conexão') : p ? `${p} pendente${p > 1 ? 's' : ''}` : E.cfg.url ? 'em dia' : 'configurar';
+}
+async function sincronizar(avisar) {
+  if (sincronizando) return;
+  if (!E.cfg.url) { atualizarSync(); if (avisar) toast('Configure o endereço do script em Ajustes', true); return; }
+  if (!navigator.onLine) { atualizarSync('erro'); if (avisar) toast('Sem internet. Os dados ficam guardados no celular.', true); return; }
+  sincronizando = true; atualizarSync('girando');
+  const enviados = {}; const dados = {};
+  for (const aba of Object.keys(ESQUEMA)) {
+    const pend = E[aba].filter((r) => r._pend);
+    enviados[aba] = new Map(pend.map((r) => [chave(aba, r), JSON.stringify(r)]));
+    dados[aba] = pend.map((r) => { const o = {}; ESQUEMA[aba].forEach((c) => (o[c] = r[c] ?? '')); return o; });
+  }
+  try {
+    const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 45000);
+    const resp = await fetch(E.cfg.url, { method: 'POST', body: JSON.stringify({ chave: E.cfg.chave, dados }), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctrl.signal, redirect: 'follow' });
+    clearTimeout(to);
+    const j = await resp.json();
+    if (!j.ok) throw new Error(j.erro || 'erro no servidor');
+    // Planilha é a referência; mantém só o que foi criado/alterado durante o envio.
+    for (const aba of Object.keys(ESQUEMA)) {
+      const novos = E[aba].filter((r) => r._pend && enviados[aba].get(chave(aba, r)) !== JSON.stringify(r));
+      const srv = (j.dados[aba] || []).map((r) => {
+        ['peso_g', 'quantidade'].forEach((c) => { if (c in r && r[c] !== '') r[c] = num(r[c]); });
+        Object.keys(r).forEach((c) => { if (typeof r[c] !== 'number') r[c] = String(r[c]); });
+        return r;
+      });
+      const mapa = new Map(srv.map((r) => [chave(aba, r), r]));
+      novos.forEach((r) => mapa.set(chave(aba, r), r));
+      E[aba] = [...mapa.values()];
+    }
+    if (j.dados.Listas) {
+      E.listas = {};
+      ['tipos', 'pessoas'].forEach((n) => { if (j.dados.Listas[n] && j.dados.Listas[n].length) E.listas[n] = j.dados.Listas[n]; });
+    }
+    E.ultimaSync = new Date().toISOString();
+    salvar(); atualizarSync();
+    if (avisar) toast('Sincronizado com a planilha ✓');
+  } catch (e) {
+    atualizarSync('erro');
+    if (avisar) toast('Não sincronizou: ' + (e.name === 'AbortError' ? 'rede lenta' : e.message) + '. Tenta de novo depois.', true);
+  } finally {
+    sincronizando = false;
+    renderTudo(true);
+  }
+}
+$('#btn-sync').addEventListener('click', () => sincronizar(true));
+window.addEventListener('online', () => sincronizar());
+setInterval(() => { if (pendentes()) sincronizar(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
+
+/* ---------- inicialização ---------- */
+const VERSAO = '1.0.0';
+function renderTudo(semForm) {
+  const ativa = $('.tela.ativa').id;
+  if (ativa === 'tela-colheita') renderColheita();
+  if (ativa === 'tela-lotes') renderLotes();
+  if (ativa === 'tela-resumo') renderResumo();
+  if (ativa === 'tela-ajustes' && !semForm) renderAjustes();
+  if (ativa === 'tela-ajustes' && semForm) $('#a-status').textContent = E.ultimaSync ? `Última sincronização: ${new Date(E.ultimaSync).toLocaleString('pt-BR')}` : '';
+  atualizarSync();
+}
+limparFormLote();
+if (!E.cfg.url) irPara('ajustes'); else renderTudo();
+sincronizar();
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
