@@ -8,7 +8,7 @@ const ESQUEMA = {
   Colheitas: ['id', 'data', 'hora', 'codigo_lote', 'tipo', 'peso_g', 'pesado_por', 'observacoes'],
 };
 const LISTAS_PADRAO = {
-  tipos: ['Shimeji branco', 'Shimeji preto', 'Shimeji salmão'],
+  tipos: ['Shimeji branco', 'Shimeji Cinza', 'Shimeji Salmão'],
   pessoas: ['Ricardo', 'Tomoko', 'Caseiro'],
 };
 const REMOVIDO = 'removido';
@@ -380,7 +380,7 @@ setInterval(() => { if (pendentes()) sincronizar(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
 
 /* ---------- inicialização ---------- */
-const VERSAO = '1.0.0';
+const VERSAO = '1.0.1';
 function renderTudo(semForm) {
   const ativa = $('.tela.ativa').id;
   if (ativa === 'tela-colheita') renderColheita();

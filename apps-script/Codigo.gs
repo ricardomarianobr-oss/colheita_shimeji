@@ -117,7 +117,7 @@ function ler_(sh) {
   var n = sh.getLastRow();
   if (n < 2) return [];
   var cab = cabecalhos_(sh);
-  var tz = Session.getScriptTimeZone();
+  var tz = sh.getParent().getSpreadsheetTimeZone();
   return sh.getRange(2, 1, n - 1, cab.length).getValues()
     .filter(function (l) { return l.join('') !== ''; })
     .map(function (l) {
