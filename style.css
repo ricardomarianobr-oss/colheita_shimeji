@@ -86,3 +86,7 @@ legend { color: var(--verde); font-weight: 600; padding: 0 4px; }
 
 label.check { display: flex; align-items: center; gap: 8px; color: var(--texto); font-size: .95rem; }
 label.check input { width: auto; margin: 0; transform: scale(1.3); }
+
+.cesta-linha { display: grid; grid-template-columns: 1fr 90px 32px; gap: 6px; align-items: end; margin-bottom: 6px; }
+.cesta-linha input { margin-top: 0; }
+.cesta-linha button { background: none; border: 0; color: var(--ruim); font-size: 1.3rem; padding: 8px 0; }
