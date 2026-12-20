@@ -23,10 +23,11 @@
     <section id="tela-colheita" class="tela ativa">
       <form id="form-colheita" class="cartao" autocomplete="off">
         <h2>Registrar colheita</h2>
-        <label>Lote
-          <select id="c-lote" required></select>
-        </label>
-        <label>Tipo
+        <div class="rotulo">Lote</div>
+        <select id="c-lote" class="oculto"></select>
+        <div id="c-lotes" class="lotes-botoes" role="radiogroup" aria-label="Lote"></div>
+        <button type="button" id="c-ver-todos" class="link oculto"></button>
+        <label id="c-tipo-box" class="oculto">Tipo
           <select id="c-tipo" required></select>
         </label>
         <label id="c-tara-box" class="oculto">Recipiente na balança
@@ -128,6 +129,7 @@
           <button type="button" id="btn-add-cesta" class="secundario">+ Adicionar cesta</button>
           <p class="dica">Ex.: balde verde = 370 g. Na colheita, escolha o recipiente e digite o peso da balança; o app desconta a tara. Vale só para este celular.</p>
         </fieldset>
+        <label class="check"><input id="a-letra" type="checkbox"> Letra grande neste celular</label>
         <label>Quem usa este celular
           <select id="a-pessoa"></select>
         </label>
@@ -165,6 +167,7 @@
   </nav>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="confirma" class="confirma oculto" role="alert"><div><div class="ok-icone">✓</div><div id="confirma-peso"></div><div id="confirma-lote"></div><small>toque para fechar</small></div></div>
 
   <template id="tpl-tipo">
     <fieldset class="bloco-tipo">

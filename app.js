@@ -105,8 +105,9 @@ function preencherSelect(sel, opcoes, atual, vazio) {
 function renderColheita() {
   const lotes = lotesAgrupados();
   const selL = $('#c-lote');
-  const atual = selL.value || localStorage.getItem('ultimoLote') || '';
-  preencherSelect(selL, lotes.map((l) => [l.codigo, l.data ? `${l.codigo} (${fmtData(l.data)})` : l.codigo]), atual, lotes.length ? null : 'Cadastre um lote primeiro');
+  // nenhum lote vem marcado: quem pesa precisa tocar no lote (evita gravar no lote errado)
+  preencherSelect(selL, lotes.map((l) => [l.codigo, l.codigo]), selL.value, '—');
+  renderBotoesLote();
   renderTiposColheita();
   preencherSelect($('#c-pessoa'), listas('pessoas'), $('#c-pessoa').value || E.cfg.pessoa);
   const cs = cestas();
@@ -129,7 +130,49 @@ function renderTiposColheita() {
   const cod = $('#c-lote').value;
   const tipos = todosLotes().filter((l) => l.codigo_lote === cod && l.observacoes !== REMOVIDO).map((l) => l.tipo);
   preencherSelect($('#c-tipo'), tipos, $('#c-tipo').value || localStorage.getItem('ultimoTipo'));
+  $('#c-tipo-box').classList.toggle('oculto', tipos.length <= 1); // lote com um tipo só: não pergunta
 }
+let verTodosLotes = false;
+function classeTipo(t) {
+  t = String(t).toLowerCase();
+  return /shiitake/.test(t) ? 't-shiitake' : /cinza/.test(t) ? 't-cinza' : /salm/.test(t) ? 't-salmao' : /branco/.test(t) ? 't-branco' : 't-outro';
+}
+const nomeCurto = (t) => String(t).replace(/^shimeji\s+/i, '');
+// lote "produzindo": desde (aquisição + dias até colheita − 5) até o descarte previsto; sem data ou sem ciclo = sempre aparece
+function produzindo(l) {
+  const aq = paraDia(l.data_aquisicao), c = cicloTipo(l.tipo);
+  if (aq == null || !c) return true;
+  const hoje = paraDia(agora().data);
+  return hoje >= aq + (c.dac - 5) * DIA && hoje < aq + (c.dac + c.dp) * DIA;
+}
+function renderBotoesLote() {
+  const todas = todosLotes().filter((l) => l.codigo_lote && l.observacoes !== REMOVIDO)
+    .sort((a, b) => (/^M999/i.test(a.codigo_lote) - /^M999/i.test(b.codigo_lote)) || String(b.data_aquisicao).localeCompare(String(a.data_aquisicao)) || String(a.codigo_lote).localeCompare(String(b.codigo_lote)));
+  const ativos = todas.filter(produzindo);
+  const lista = verTodosLotes ? todas : ativos;
+  const sel = $('#c-lote').value;
+  const vistos = new Set();
+  $('#c-lotes').innerHTML = lista.length ? lista.filter((l) => !vistos.has(l.codigo_lote) && vistos.add(l.codigo_lote)).map((l) =>
+    `<button type="button" role="radio" aria-checked="${l.codigo_lote === sel}" class="lote-btn ${classeTipo(l.tipo)}" data-lote="${esc(l.codigo_lote)}"><b>${esc(l.codigo_lote)}</b><span>${esc(nomeCurto(l.tipo))}</span></button>`).join('')
+    : '<p class="vazio">Nenhum lote cadastrado.</p>';
+  const escondidos = todas.length - ativos.length;
+  $('#c-ver-todos').classList.toggle('oculto', !escondidos);
+  $('#c-ver-todos').textContent = verTodosLotes ? 'mostrar só os lotes produzindo' : `ver todos os lotes (+${escondidos})`;
+}
+$('#c-lotes').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-lote]'); if (!b) return;
+  $('#c-lote').value = b.dataset.lote; $('#c-tipo').value = '';
+  renderBotoesLote(); renderTiposColheita();
+});
+$('#c-ver-todos').addEventListener('click', () => { verTodosLotes = !verTodosLotes; renderBotoesLote(); });
+function confirmar(peso, cod, tipo) {
+  $('#confirma-peso').textContent = fmtG(peso);
+  $('#confirma-lote').textContent = `${cod} · ${nomeCurto(tipo).toUpperCase()}`;
+  $('#confirma').classList.remove('oculto');
+  clearTimeout(confirmar._t); confirmar._t = setTimeout(() => $('#confirma').classList.add('oculto'), 3000);
+}
+$('#confirma').addEventListener('click', () => $('#confirma').classList.add('oculto'));
+function aplicarLetra() { document.documentElement.classList.toggle('letra-grande', !!E.cfg.letraGrande); }
 $('#c-lote').addEventListener('change', renderTiposColheita);
 function atualizarLiquido() {
   const c = cestaEscolhida();
@@ -162,11 +205,12 @@ $('#form-colheita').addEventListener('submit', (ev) => {
     pesado_por: $('#c-pessoa').value,
     observacoes: [$('#c-obs').value.trim(), t ? `tara ${cesta.nome} ${t} g descontada (balança ${bruto} g)` : ''].filter(Boolean).join(' · '),
   };
-  if (!reg.codigo_lote || !reg.tipo) return toast('Escolha o lote e o tipo', true);
+  if (!reg.codigo_lote || !reg.tipo) return toast('Toque no lote antes de salvar', true);
   gravar('Colheitas', reg); salvar();
   localStorage.setItem('ultimoLote', reg.codigo_lote); localStorage.setItem('ultimoTipo', reg.tipo);
+  $('#c-lote').value = ''; $('#c-tipo').value = '';
   $('#c-peso').value = ''; $('#c-obs').value = ''; $('#c-data').value = ''; $('#c-hora').value = '';
-  toast(`Salvo: ${fmtG(peso)} · ${reg.tipo}${t ? ` (já sem ${cesta.nome})` : ''}`);
+  confirmar(peso, reg.codigo_lote, reg.tipo);
   renderColheita(); atualizarSync(); sincronizar();
 });
 
@@ -351,7 +395,7 @@ function renderResumo() {
 
 /* ---------- ajustes ---------- */
 function renderAjustes() {
-  $('#a-url').value = E.cfg.url; $('#a-chave').value = E.cfg.chave; $('#a-peso-saco').value = pesoSaco(); $('#a-peso-bloco').value = pesoBloco(); renderCestasAjustes();
+  $('#a-url').value = E.cfg.url; $('#a-chave').value = E.cfg.chave; $('#a-peso-saco').value = pesoSaco(); $('#a-peso-bloco').value = pesoBloco(); renderCestasAjustes(); $('#a-letra').checked = !!E.cfg.letraGrande;
   preencherSelect($('#a-pessoa'), listas('pessoas'), E.cfg.pessoa, 'Escolha…');
   $('#a-status').textContent = (E.ultimaSync ? `Última sincronização: ${new Date(E.ultimaSync).toLocaleString('pt-BR')}` : 'Ainda não sincronizou.') + (E.ultimoErro ? ` Último erro: ${E.ultimoErro}` : '');
   $('#a-info').textContent = `${E.Lotes.length} lotes de Shimeji, ${E.Shiitake.length} de Shiitake, ${E.Colheitas.length} colheitas. ${pendentes()} aguardando envio. Perfil: ${E.papel === 'admin' ? 'administrador' : E.papel === 'equipe' ? 'equipe (só colheitas)' : 'ainda não sincronizou'}. Versão ${VERSAO}.`;
@@ -373,7 +417,8 @@ function lerCestasAjustes() {
 $('#btn-add-cesta').addEventListener('click', () => linhaCesta());
 $('#form-ajustes').addEventListener('submit', (ev) => {
   ev.preventDefault();
-  E.cfg = { url: $('#a-url').value.trim(), chave: $('#a-chave').value, pessoa: $('#a-pessoa').value, pesoSaco: num($('#a-peso-saco').value) || 8, pesoBloco: num($('#a-peso-bloco').value) || 2, cestas: lerCestasAjustes() };
+  E.cfg = { url: $('#a-url').value.trim(), chave: $('#a-chave').value, pessoa: $('#a-pessoa').value, pesoSaco: num($('#a-peso-saco').value) || 8, pesoBloco: num($('#a-peso-bloco').value) || 2, cestas: lerCestasAjustes(), letraGrande: $('#a-letra').checked };
+  aplicarLetra();
   salvar(); toast('Ajustes salvos'); sincronizar(true);
 });
 $('#btn-reset').addEventListener('click', () => {
@@ -501,7 +546,7 @@ setInterval(() => { if (pendentes()) sincronizar(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
 
 /* ---------- inicialização ---------- */
-const VERSAO = '1.5.0';
+const VERSAO = '1.6.0';
 function renderTudo(semForm) {
   const ativa = $('.tela.ativa').id;
   if (ativa === 'tela-colheita') renderColheita();
@@ -511,6 +556,7 @@ function renderTudo(semForm) {
   if (ativa === 'tela-ajustes' && semForm) $('#a-status').textContent = E.ultimaSync ? `Última sincronização: ${new Date(E.ultimaSync).toLocaleString('pt-BR')}` : '';
   atualizarSync();
 }
+aplicarLetra();
 limparFormLote();
 if (!E.cfg.url) irPara('ajustes'); else renderTudo();
 sincronizar();
