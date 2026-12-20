@@ -117,3 +117,25 @@ html.letra-grande input, html.letra-grande select { border-width: 2px; }
 #confirma-peso { font-size: 3rem; font-weight: 800; }
 #confirma-lote { font-size: 1.8rem; font-weight: 700; margin: 6px 0 18px; }
 .confirma small { opacity: .8; }
+
+/* Hoje em linhas */
+.hoje-tipos { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.hoje-tipos span { border-radius: 8px; padding: 4px 8px; font-size: .85rem; font-weight: 700; }
+.linhas-hoje { width: 100%; border-collapse: collapse; font-size: .95rem; }
+.linhas-hoje td { padding: 8px 4px; border-bottom: 1px solid #e5e5e5; vertical-align: middle; }
+.linhas-hoje tr:nth-child(even) td { background: #f6f6f2; }
+.linhas-hoje .peso { text-align: right; font-weight: 800; white-space: nowrap; }
+.linhas-hoje .marca { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid #888; margin-right: 6px; vertical-align: -1px; }
+.linhas-hoje small { color: var(--cinza); display: block; }
+.sync-erro { color: var(--ruim); font-weight: 700; }
+.sync.erro { background: #c0392b; }
+/* Colunas do dia */
+.dia-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.dia-nav .secundario { margin: 0; padding: 6px 16px; font-size: 1.2rem; }
+.colunas { display: flex; align-items: flex-end; justify-content: space-around; gap: 8px; height: 190px; border-bottom: 1px solid var(--borda); padding-top: 22px; }
+.coluna { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+.coluna .val { font-size: .8rem; font-weight: 700; margin-bottom: 2px; white-space: nowrap; }
+.coluna .bar { width: 70%; max-width: 56px; border-radius: 4px 4px 0 0; border: 1px solid rgba(0,0,0,.25); min-height: 1px; }
+.colunas-rot { display: flex; justify-content: space-around; gap: 8px; font-size: .75rem; color: var(--cinza); text-align: center; margin-top: 4px; }
+.colunas-rot span { flex: 1; }
+.marca.t-branco { background: #F7F7F7; } .marca.t-cinza { background: #555; } .marca.t-salmao { background: #F4998C; } .marca.t-shiitake { background: #8C6133; }

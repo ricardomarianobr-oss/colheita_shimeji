@@ -54,7 +54,9 @@
 
       <div class="cartao">
         <h2>Hoje <span id="hoje-total" class="destaque"></span></h2>
-        <ul id="lista-hoje" class="lista"></ul>
+        <p id="hoje-sync" class="dica"></p>
+        <div id="hoje-tipos" class="hoje-tipos"></div>
+        <div id="lista-hoje"></div>
       </div>
     </section>
 
@@ -94,6 +96,11 @@
     <!-- RESUMO -->
     <section id="tela-resumo" class="tela">
       <div class="kpis" id="painel-kpis"></div>
+      <div class="cartao">
+        <h2>Colheita do dia por tipo</h2>
+        <div class="dia-nav"><button type="button" id="dia-ant" class="secundario">‹</button><b id="dia-txt"></b><button type="button" id="dia-prox" class="secundario">›</button></div>
+        <div id="painel-dia" class="colunas"></div>
+      </div>
       <div class="cartao">
         <h2>Colheita por semana (kg)</h2>
         <div id="painel-legenda" class="legenda"></div>

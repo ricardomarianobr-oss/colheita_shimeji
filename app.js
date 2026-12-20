@@ -54,6 +54,12 @@ function gravar(aba, reg) {
   if (i >= 0) E[aba][i] = reg; else E[aba].push(reg);
 }
 const pesoSaco = () => num(E.cfg.pesoSaco) || 8;
+function normData(v) {
+  const s = String(v ?? '').trim();
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s); if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s); if (m) return `${m[3]}-${pad(m[2])}-${pad(m[1])}`;
+  return s;
+}
 const pesoBloco = () => num(E.cfg.pesoBloco) || 2;
 function cestas() {
   if (!Array.isArray(E.cfg.cestas)) E.cfg.cestas = num(E.cfg.tara) > 0 ? [{ nome: 'Cesta', g: num(E.cfg.tara) }] : [];
@@ -120,11 +126,16 @@ function renderColheita() {
   const doDia = E.Colheitas.filter((c) => c.data === hoje).sort((a, b) => String(b.hora).localeCompare(String(a.hora)));
   const total = doDia.reduce((s, c) => s + num(c.peso_g), 0);
   $('#hoje-total').textContent = doDia.length ? fmtKg(total / 1000) : '';
-  $('#lista-hoje').innerHTML = doDia.length ? doDia.map((c) => `
-    <li>
-      <span><b>${esc(c.hora)}</b> · ${esc(c.codigo_lote)} · ${esc(c.tipo)}<br><small>${esc(c.pesado_por)}${c.observacoes ? ' · ' + esc(c.observacoes) : ''}</small></span>
-      <span class="dir"><b>${fmtG(num(c.peso_g))}</b>${c._pend ? `<br><button class="link" data-apagar="${esc(c.id)}">apagar</button>` : '<br><small class="ok">✓ na planilha</small>'}</span>
-    </li>`).join('') : '<li class="vazio">Nenhuma colheita registrada hoje.</li>';
+  const porTipo = {};
+  doDia.forEach((c) => { porTipo[c.tipo] = (porTipo[c.tipo] || 0) + num(c.peso_g); });
+  $('#hoje-tipos').innerHTML = Object.entries(porTipo).map(([t, g]) => `<span class="lote-btn ${classeTipo(t)}" style="min-height:0;padding:4px 8px;border-width:1px">${esc(nomeCurto(t))}: ${fmtKg(g / 1000)}</span>`).join('');
+  $('#hoje-sync').innerHTML = E.ultimoErro ? `<span class="sync-erro">⚠ Não sincronizou: ${esc(E.ultimoErro)}</span>`
+    : E.ultimaSync ? `Atualizado com a planilha às ${new Date(E.ultimaSync).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. Mostra as pesagens de todos os celulares.` : '';
+  $('#lista-hoje').innerHTML = doDia.length ? `<table class="linhas-hoje"><tbody>${doDia.map((c) => `
+    <tr><td><b>${esc(c.hora)}</b></td>
+      <td><span class="marca ${classeTipo(c.tipo)}"></span><b>${esc(nomeCurto(c.tipo))}</b><small>${esc(c.codigo_lote)}</small></td>
+      <td>${esc(c.pesado_por)}${c._pend ? `<small class="pend">aguardando envio · <button class="link" data-apagar="${esc(c.id)}">apagar</button></small>` : ''}</td>
+      <td class="peso">${fmtG(num(c.peso_g))}</td></tr>`).join('')}</tbody></table>` : '<p class="vazio">Nenhuma colheita registrada hoje.</p>';
 }
 function renderTiposColheita() {
   const cod = $('#c-lote').value;
@@ -148,7 +159,11 @@ function produzindo(l) {
 function renderBotoesLote() {
   const todas = todosLotes().filter((l) => l.codigo_lote && l.observacoes !== REMOVIDO)
     .sort((a, b) => (/^M999/i.test(a.codigo_lote) - /^M999/i.test(b.codigo_lote)) || String(b.data_aquisicao).localeCompare(String(a.data_aquisicao)) || String(a.codigo_lote).localeCompare(String(b.codigo_lote)));
-  const ativos = todas.filter(produzindo);
+  const hojeTxt = agora().data;
+  const diasAntes = [...new Set(E.Colheitas.map((c) => c.data).filter((d) => d && d < hojeTxt))].sort();
+  const ultimoDia = diasAntes[diasAntes.length - 1];
+  const recentes = new Set(E.Colheitas.filter((c) => c.data === ultimoDia || c.data === hojeTxt).map((c) => c.codigo_lote));
+  const ativos = recentes.size ? todas.filter((l) => recentes.has(l.codigo_lote)) : todas.filter(produzindo);
   const lista = verTodosLotes ? todas : ativos;
   const sel = $('#c-lote').value;
   const vistos = new Set();
@@ -157,7 +172,7 @@ function renderBotoesLote() {
     : '<p class="vazio">Nenhum lote cadastrado.</p>';
   const escondidos = todas.length - ativos.length;
   $('#c-ver-todos').classList.toggle('oculto', !escondidos);
-  $('#c-ver-todos').textContent = verTodosLotes ? 'mostrar só os lotes produzindo' : `ver todos os lotes (+${escondidos})`;
+  $('#c-ver-todos').textContent = verTodosLotes ? 'mostrar só os lotes de ontem' : `ver todos os lotes (+${escondidos})`;
 }
 $('#c-lotes').addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-lote]'); if (!b) return;
@@ -365,7 +380,28 @@ function calcularPainel() {
 }
 const fmtDia = (t) => t == null ? '—' : fmtData(diaTxt(t));
 const kg1 = (v) => v.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+let diaPainel = null;
+function renderDiaPainel() {
+  const ps = pesagens();
+  const dias = [...new Set(ps.map((p) => p.t))].sort((a, b) => a - b);
+  const hoje = paraDia(agora().data);
+  if (diaPainel == null) diaPainel = hoje;
+  const v = Object.fromEntries(TIPOS_PAINEL.map(([t]) => [t, 0]));
+  ps.filter((p) => p.t === diaPainel).forEach((p) => { const t = TIPOS_PAINEL.find(([x]) => mesmoTipo(x, p.tipo)); if (t) v[t[0]] += p.kg; });
+  const max = Math.max(0.001, ...Object.values(v));
+  const tot = Object.values(v).reduce((s, x) => s + x, 0);
+  $('#dia-txt').textContent = `${diaPainel === hoje ? 'Hoje, ' : ''}${fmtDia(diaPainel)} · ${kg1(tot)} kg`;
+  $('#painel-dia').innerHTML = TIPOS_PAINEL.map(([t, c]) => `<div class="coluna"><span class="val">${v[t] ? kg1(v[t]) + ' kg' : ''}</span><div class="bar" style="height:${(v[t] / max) * 100}%;background:${c}" title="${esc(t)}"></div></div>`).join('');
+  let rot = $('#painel-dia-rot');
+  if (!rot) { $('#painel-dia').insertAdjacentHTML('afterend', '<div id="painel-dia-rot" class="colunas-rot"></div>'); rot = $('#painel-dia-rot'); }
+  rot.innerHTML = TIPOS_PAINEL.map(([t]) => `<span>${esc(nomeCurto(t))}</span>`).join('');
+  const ant = dias.filter((d) => d < diaPainel).pop(), prox = dias.find((d) => d > diaPainel);
+  $('#dia-ant').disabled = ant == null; $('#dia-prox').disabled = prox == null && diaPainel >= hoje;
+  $('#dia-ant').onclick = () => { if (ant != null) { diaPainel = ant; renderDiaPainel(); } };
+  $('#dia-prox').onclick = () => { diaPainel = prox != null ? prox : hoje; renderDiaPainel(); };
+}
 function renderResumo() {
+  renderDiaPainel();
   const P = calcularPainel();
   $('#meta-txt').textContent = fmtPct(META).replace(',0', '');
   $('#painel-kpis').innerHTML = `
@@ -481,9 +517,10 @@ $('#a-importar').addEventListener('change', async (ev) => {
 let sincronizando = false;
 function atualizarSync(estado) {
   const p = pendentes();
+  if (!estado && E.ultimoErro) estado = 'erro';
   const b = $('#btn-sync');
   b.className = 'sync ' + (estado || (p ? 'pend' : (E.ultimaSync ? 'ok' : '')));
-  $('#sync-texto').textContent = estado === 'girando' ? 'enviando…' : estado === 'erro' ? (p ? `${p} pendente${p > 1 ? 's' : ''}` : 'sem conexão') : p ? `${p} pendente${p > 1 ? 's' : ''}` : E.cfg.url ? 'em dia' : 'configurar';
+  $('#sync-texto').textContent = estado === 'girando' ? 'enviando…' : estado === 'erro' ? (p ? `${p} pendente${p > 1 ? 's' : ''}` : (/chave|senha/i.test(E.ultimoErro || '') ? 'senha errada' : 'sem conexão')) : p ? `${p} pendente${p > 1 ? 's' : ''}` : E.cfg.url ? 'em dia' : 'configurar';
 }
 async function sincronizar(avisar) {
   if (sincronizando) return;
@@ -512,6 +549,7 @@ async function sincronizar(avisar) {
     for (const aba of Object.keys(ESQUEMA)) {
       const novos = E[aba].filter((r) => r._pend && enviados[aba].get(chave(aba, r)) !== JSON.stringify(r));
       const srv = (j.dados[aba] || []).map((r) => {
+        ['data', 'data_aquisicao', 'data_choque_termico'].forEach((c) => { if (c in r) r[c] = normData(r[c]); });
         ['peso_g', 'quantidade'].forEach((c) => { if (c in r && r[c] !== '') r[c] = num(r[c]); });
         Object.keys(r).forEach((c) => { if (typeof r[c] !== 'number') r[c] = String(r[c]); });
         return r;
@@ -525,7 +563,7 @@ async function sincronizar(avisar) {
       ['tipos', 'pessoas'].forEach((n) => { if (j.dados.Listas[n] && j.dados.Listas[n].length) E.listas[n] = j.dados.Listas[n]; });
       E.listas._linhas = j.dados.Listas._linhas || [];
     }
-    if (Array.isArray(j.dados.Lousa)) E.Lousa = j.dados.Lousa;
+    if (Array.isArray(j.dados.Lousa)) E.Lousa = j.dados.Lousa.map((r) => ({ ...r, data: normData(r.data) }));
     E.ultimaSync = new Date().toISOString(); E.ultimoErro = '';
     salvar(); atualizarSync();
     if (avisar) toast('Sincronizado com a planilha ✓');
@@ -546,7 +584,7 @@ setInterval(() => { if (pendentes()) sincronizar(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sincronizar(); });
 
 /* ---------- inicialização ---------- */
-const VERSAO = '1.6.0';
+const VERSAO = '1.7.0';
 function renderTudo(semForm) {
   const ativa = $('.tela.ativa').id;
   if (ativa === 'tela-colheita') renderColheita();

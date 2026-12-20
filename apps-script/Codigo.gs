@@ -46,7 +46,7 @@ function doPost(e) {
 
 function processar_(req) {
   var papel = !req ? null : req.chave === CHAVE_ADMIN ? 'admin' : req.chave === CHAVE ? 'equipe' : null;
-  if (!papel) return { ok: false, erro: 'Chave incorreta' };
+  if (!papel) return { ok: false, erro: 'Senha incorreta' };
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
